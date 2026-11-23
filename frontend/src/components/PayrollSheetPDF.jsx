@@ -35,7 +35,6 @@ export const generatePayrollPDF = ({
   let totalOtAmt = 0;
   let totalNdAmt = 0;
   
-  let totalLate = 0; 
   let totalEcola = 0;
   let totalAdj1 = 0;
   let totalAdj2 = 0;
@@ -77,7 +76,6 @@ export const generatePayrollPDF = ({
     totalBasic += basicAmt;
     totalOtAmt += otAmt;
     totalNdAmt += ndAmt;
-    totalLate += late; 
     totalEcola += ecola;
     totalAdj1 += adj1;
     totalAdj2 += adj2;
@@ -232,9 +230,22 @@ export const generatePayrollPDF = ({
   });
 
   // 6. Signatures Section
-  const finalY = doc.lastAutoTable.finalY + 20; 
   const pageWidthLimit = doc.internal.pageSize.getWidth();
-  
+  const pageHeightLimit = doc.internal.pageSize.getHeight();
+
+  // The block runs from its label down to the name 20mm below, and the page
+  // footer sits 10mm from the bottom. Without this check the signatures were
+  // drawn wherever the table happened to end, so on a full page the lines and
+  // names fell off the bottom edge and only the labels were visible.
+  const SIGNATURE_BLOCK_HEIGHT = 45;
+
+  let finalY = doc.lastAutoTable.finalY + 20;
+
+  if (finalY + SIGNATURE_BLOCK_HEIGHT > pageHeightLimit) {
+    doc.addPage();
+    finalY = 30;
+  }
+
   doc.setFontSize(9);
   doc.setFont('courier', 'bold');
 

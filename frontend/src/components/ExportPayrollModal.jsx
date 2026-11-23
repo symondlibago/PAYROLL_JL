@@ -1,87 +1,108 @@
-import React, { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { X, FileDown, Calendar, Type, FileText } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Calendar, FileDown, X } from 'lucide-react'
 import { CustomDatePicker, SearchableSelect } from './CustomInputs'
 
-export const ExportPayrollModal = ({ isOpen, onClose, onGenerate, count }) => {
+const REPORT_TYPES = [
+  { label: 'Payroll Sheet (PDF, landscape)', value: 'payroll_sheet' },
+  { label: 'Payroll Sheet (Excel)', value: 'payroll_sheet_excel' },
+  { label: 'Deduction Schedule (PDF)', value: 'deduction_schedule' },
+  { label: 'Contributions (PDF)', value: 'contributions' },
+  { label: 'Employee Payslips (3 per page)', value: 'payslip' },
+]
+
+export function ExportPayrollModal({ isOpen, onClose, onGenerate, count }) {
   const [payPeriod, setPayPeriod] = useState('')
   const [payDate, setPayDate] = useState('')
-  const [reportType, setReportType] = useState('payroll_sheet') // Default
+  const [reportType, setReportType] = useState('payroll_sheet')
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
 
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <motion.div 
-        initial={{ scale: 0.95, opacity: 0 }} 
-        animate={{ scale: 1, opacity: 1 }} 
-        className="bg-white rounded-xl shadow-2xl max-w-md w-full flex flex-col relative"
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.18 }}
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
       >
-        {/* Header */}
-        <div className="bg-slate-900 p-5 text-white flex justify-between items-center rounded-t-xl">
+        <div className="flex items-center justify-between bg-rail px-5 py-4">
           <div>
-            <h3 className="text-lg font-bold flex items-center gap-2">
-              <FileDown className="w-5 h-5" /> Export Reports
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">Generating report for {count} employees</p>
+            <h2 className="flex items-center gap-2 font-semibold text-rail-foreground">
+              <FileDown className="h-4 w-4" />
+              Export reports
+            </h2>
+            <p className="mt-0.5 text-xs text-rail-muted">
+              {count} record(s) match the current filters
+            </p>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-full transition-colors">
-            <X className="w-5 h-5" />
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md p-1.5 text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground"
+          >
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6 space-y-5">
-          {/* 1. Report Type Dropdown */}
-          <div className="space-y-2 relative z-30">
-            <SearchableSelect 
-              label="Report Type"
-              options={[
-                { label: 'Payroll Sheet (PDF Landscape)', value: 'payroll_sheet' },
-                { label: 'Payroll Sheet (Excel)', value: 'payroll_sheet_excel' }, // <--- NEW OPTION
-                { label: 'Deduction Schedule (PDF Portrait)', value: 'deduction_schedule' },
-                { label: 'Contributions (PDF Portrait)', value: 'contributions' },
-                { label: 'Employee Payslips (3/Page)', value: 'payslip' }
-              ]}
+        <div className="space-y-5 p-6">
+          <div className="relative z-30">
+            <SearchableSelect
+              label="Report type"
+              options={REPORT_TYPES}
               value={reportType}
               onChange={setReportType}
             />
           </div>
 
-          {/* 2. Pay Period */}
-          <div className="space-y-2 relative z-20">
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-              <Calendar className="w-3 h-3" /> Pay Period (Date)
+          <div className="relative z-20">
+            <label className="eyebrow mb-1.5 flex items-center gap-1">
+              <Calendar className="h-3 w-3" />
+              Pay period
             </label>
-            <CustomDatePicker 
-              value={payPeriod} 
-              onChange={setPayPeriod} 
-            />
+            <CustomDatePicker value={payPeriod} onChange={setPayPeriod} />
           </div>
 
-          {/* 3. Pay Date */}
-          <div className="space-y-2 relative z-10">
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-              <Calendar className="w-3 h-3" /> Pay Date
+          <div className="relative z-10">
+            <label className="eyebrow mb-1.5 flex items-center gap-1">
+              <Calendar className="h-3 w-3" />
+              Pay date
             </label>
-            <CustomDatePicker 
-              value={payDate} 
-              onChange={setPayDate} 
-            />
+            <CustomDatePicker value={payDate} onChange={setPayDate} />
           </div>
+
+          <p className="rounded-lg bg-muted px-3 py-2 text-[11px] leading-snug text-muted-foreground">
+            The report covers exactly the records currently shown in the table, so adjust the
+            filters before exporting.
+          </p>
         </div>
 
-        {/* Footer */}
-        <div className="p-5 border-t bg-gray-50 flex gap-3 rounded-b-xl">
-          <Button variant="outline" onClick={onClose} className="flex-1">Cancel</Button>
-          <Button 
-            onClick={() => onGenerate(payPeriod, payDate, reportType)} 
-            disabled={!payPeriod || !payDate || !reportType}
-            className="flex-1 bg-blue-600 hover:bg-blue-700"
+        <div className="flex gap-3 border-t border-line bg-muted/50 p-5">
+          <button
+            onClick={onClose}
+            className="flex-1 rounded-lg border border-line bg-card px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted"
           >
-            <FileDown className="w-4 h-4 mr-2" /> Generate
-          </Button>
+            Cancel
+          </button>
+          <button
+            onClick={() => onGenerate(payPeriod, payDate, reportType)}
+            disabled={!payPeriod || !payDate || count === 0}
+            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FileDown className="h-4 w-4" />
+            Generate
+          </button>
         </div>
       </motion.div>
     </div>

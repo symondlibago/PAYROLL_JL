@@ -44,9 +44,14 @@ return [
     | considered expired. This will override any values set in the token's
     | "expires_at" attribute, but first-party sessions are not affected.
     |
+    | Defaults to 12 hours (one working day). This was previously null, meaning
+    | tokens never expired: a token copied out of a browser's localStorage stayed
+    | valid against payroll data forever. Expired rows are cleaned up by the
+    | sanctum:prune-expired command, scheduled daily in Console\Kernel.
+    |
     */
 
-    'expiration' => null,
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 720),
 
     /*
     |--------------------------------------------------------------------------

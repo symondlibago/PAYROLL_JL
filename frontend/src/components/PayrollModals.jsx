@@ -1,510 +1,1047 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { X, Loader2, Calculator, Save, AlertCircle, Wallet, Calendar, Clock, Banknote, FileText, Filter } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { SearchableSelect, CustomDatePicker } from './CustomInputs'
+import { Banknote, Calendar, Clock, Loader2, Save, Wallet, X } from 'lucide-react'
+import {
+  PAYROLL_INPUT_FIELDS,
+  PAYROLL_RATES,
+  employerShare,
+  percent,
+  previewPayroll,
+} from '@/lib/payrollRates'
+import { MODES_OF_PAYMENT, STATUS_VALUES } from '@/lib/payrollStatus'
+import { peso, shortDate, toDateInput, toNumber } from '@/lib/format'
+import { CustomDatePicker, SearchableSelect } from './CustomInputs'
+import { ErrorSummary } from './Feedback'
 
-// --- Utility Components ---
-const SectionHeader = ({ icon: Icon, title, color }) => (
-  <div className={`flex items-center gap-2 mb-3 pb-1 border-b ${color ? `border-${color}-200 text-${color}-700` : 'border-gray-200 text-gray-700'}`}>
-    <Icon className="w-4 h-4" />
-    <span className="text-xs font-bold uppercase tracking-widest">{title}</span>
-  </div>
-)
+/* ========================================================================== */
+/* Pieces                                                                     */
+/* ========================================================================== */
 
-const InputGroup = ({ label, value, onChange, placeholder = "0", type = "number", className = "", readOnly = false }) => (
-  <div className={`space-y-1 ${className}`}>
-    <label className="text-[10px] font-bold text-gray-500 uppercase truncate block" title={label}>{label}</label>
-    <input
-      type={type}
-      value={value}
-      onChange={e => !readOnly && onChange(e.target.value)}
-      readOnly={readOnly}
-      className={`w-full px-2 py-1.5 border border-gray-200 rounded text-sm transition-all text-right
-        ${readOnly ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500'}
-      `}
-      placeholder={placeholder}
-      onFocus={(e) => !readOnly && e.target.select()}
-    />
-  </div>
-)
+function SectionHeader({ icon: Icon, title }) {
+  return (
+    <div className="mb-3 flex items-center gap-2 border-b border-line pb-1.5">
+      <Icon className="h-4 w-4 text-muted-foreground" />
+      <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+        {title}
+      </span>
+    </div>
+  )
+}
 
-const DualInputGroup = ({ label, dayValue, onDayChange, hourValue, onHourChange, className = "" }) => (
-  <div className={`space-y-1 ${className}`}>
-    <label className="text-[10px] font-bold text-gray-500 uppercase truncate block" title={label}>{label}</label>
-    <div className="flex gap-1">
-      <div className="relative w-1/2">
-        <input
-          type="number"
-          value={dayValue}
-          onChange={e => onDayChange(e.target.value)}
-          className="w-full pl-1 pr-6 py-1.5 bg-white border border-gray-200 rounded text-sm focus:ring-1 focus:ring-blue-500 text-right"
-          placeholder="0"
-          onFocus={(e) => e.target.select()}
-        />
-        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 font-bold">D</span>
-      </div>
-      <div className="relative w-1/2">
-        <input
-          type="number"
-          value={hourValue}
-          onChange={e => onHourChange(e.target.value)}
-          className="w-full pl-1 pr-6 py-1.5 bg-white border border-gray-200 rounded text-sm focus:ring-1 focus:ring-blue-500 text-right"
-          placeholder="0"
-          onFocus={(e) => e.target.select()}
-        />
-        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 font-bold">H</span>
+function NumberInput({ label, value, onChange, readOnly = false, className = '', error }) {
+  return (
+    <div className={`space-y-1 ${className}`}>
+      <label className="block truncate text-[10px] font-bold uppercase text-muted-foreground" title={label}>
+        {label}
+      </label>
+      <input
+        type="number"
+        step="0.01"
+        inputMode="decimal"
+        value={value ?? ''}
+        onChange={(event) => !readOnly && onChange(event.target.value)}
+        readOnly={readOnly}
+        onFocus={(event) => !readOnly && event.target.select()}
+        placeholder="0"
+        className={`w-full rounded border px-2 py-1.5 text-right text-sm transition-colors ${
+          readOnly
+            ? 'cursor-not-allowed border-line bg-muted text-muted-foreground'
+            : error
+              ? 'border-negative bg-card focus:outline-none focus:ring-1 focus:ring-negative'
+              : 'border-line bg-card focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+        }`}
+      />
+    </div>
+  )
+}
+
+function TextInput({ label, value, onChange, placeholder }) {
+  return (
+    <div className="space-y-1">
+      <label className="block truncate text-[10px] font-bold uppercase text-muted-foreground">
+        {label}
+      </label>
+      <input
+        type="text"
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded border border-line bg-card px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+      />
+    </div>
+  )
+}
+
+/** Paired day/hour entry, which is how premiums are recorded. */
+function DayHourInput({ label, dayValue, onDayChange, hourValue, onHourChange }) {
+  const cell =
+    'w-full rounded border border-line bg-card py-1.5 pl-1 pr-6 text-right text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+
+  return (
+    <div className="space-y-1">
+      <label className="block truncate text-[10px] font-bold uppercase text-muted-foreground" title={label}>
+        {label}
+      </label>
+      <div className="flex gap-1">
+        <div className="relative w-1/2">
+          <input
+            type="number"
+            step="0.01"
+            inputMode="decimal"
+            value={dayValue ?? ''}
+            onChange={(event) => onDayChange(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            placeholder="0"
+            aria-label={`${label} — days`}
+            className={cell}
+          />
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-subtle">
+            D
+          </span>
+        </div>
+        <div className="relative w-1/2">
+          <input
+            type="number"
+            step="0.01"
+            inputMode="decimal"
+            value={hourValue ?? ''}
+            onChange={(event) => onHourChange(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            placeholder="0"
+            aria-label={`${label} — hours`}
+            className={cell}
+          />
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-subtle">
+            H
+          </span>
+        </div>
       </div>
     </div>
-  </div>
-)
+  )
+}
 
-const DetailRow = ({ label, value, isDeduction = false, isBold = false, subLabel }) => (
-  <div className={`flex justify-between items-start py-1.5 border-b border-dashed border-gray-100 last:border-0 ${isBold ? 'font-bold' : 'text-sm'}`}>
-    <div className="flex flex-col">
-      <span className="text-gray-600">{label}</span>
-      {subLabel && <span className="text-[10px] text-gray-400 font-normal">{subLabel}</span>}
+function DetailRow({ label, value, subLabel, isDeduction = false, isBold = false }) {
+  return (
+    <div
+      className={`flex items-start justify-between border-b border-dashed border-line py-1.5 last:border-0 ${
+        isBold ? 'font-bold' : 'text-sm'
+      }`}
+    >
+      <div className="flex min-w-0 flex-col">
+        <span className="text-muted-foreground">{label}</span>
+        {subLabel && <span className="text-[10px] font-normal text-subtle">{subLabel}</span>}
+      </div>
+      <span className={`shrink-0 tabular-nums ${isDeduction ? 'text-negative' : ''}`}>
+        {typeof value === 'number' ? peso(value) : value}
+      </span>
     </div>
-    <span className={`${isDeduction ? 'text-red-600' : 'text-gray-900'}`}>
-      {typeof value === 'number' ? `₱${value.toLocaleString(undefined, {minimumFractionDigits: 2})}` : value}
-    </span>
-  </div>
-)
+  )
+}
 
-export const ProcessPayrollModal = ({ isOpen, onClose, onSubmit, employees, isLoading, initialData }) => {
-  const [formData, setFormData] = useState({
-    employee_id: '', status: 'Pending', pay_period_start: '', pay_period_end: '', mode_of_payment: '',
-    total_days_worked: '', total_hours_worked: '', total_late_minutes: '',
-    
-    sunday_rest_day_days: '', sunday_rest_day_hours: '',
-    special_day_days: '', special_day_hours: '',
-    special_day_rest_day_days: '', special_day_rest_day_hours: '',
-    regular_holiday_days: '', regular_holiday_hours: '',
-    regular_holiday_rest_day_days: '', regular_holiday_rest_day_hours: '',
-    
-    nd_ordinary_days: '', nd_ordinary_hours: '',
-    nd_rest_special_days: '', nd_rest_special_hours: '',
-    nd_regular_holiday_days: '', nd_regular_holiday_hours: '',
-    
-    ot_regular_hours: '', ot_rest_day_hours: '', ot_special_day_hours: '',
-    ot_special_rest_day_hours: '', ot_regular_holiday_hours: '',
-    
-    allowance_amount: '', allowance_remarks: '',
-    // NEW EARNINGS FIELDS
-    ecola: '', adjustment_1: '', adjustment_2: '',
+/* ========================================================================== */
+/* Process / edit payroll                                                     */
+/* ========================================================================== */
 
-    sss_deduction: '', philhealth_deduction: '', pagibig_deduction: '',
-    // EMPLOYER SHARES (Not submitted directly, but calculated for display)
-    sss_employer_share: '', philhealth_employer_share: '', pagibig_employer_share: '',
+const BLANK_FORM = Object.fromEntries(PAYROLL_INPUT_FIELDS.map((field) => [field, '']))
 
-    proc_fee_deduction: '', gbond_deduction: '', uniform_deduction: '',
-    sss_loan_deduction: '', pagibig_loan_deduction: '',
-    sss_calamity_loan_deduction: '', pagibig_calamity_loan_deduction: '',
-    others_deduction: '', others_deduction_remarks: ''
-  })
-  
-  const [filterClient, setFilterClient] = useState('')
-  const [filterDept, setFilterDept] = useState('')
-  const [selectedEmployee, setSelectedEmployee] = useState(null)
+/**
+ * @param {object} props
+ * @param {object|null} props.queue
+ *   Bulk mode. `{ position, total, employee, period, onSkip }` — the employee
+ *   and pay period are fixed by the queue, the operator fills in the rest, and
+ *   saving advances to the next person instead of closing.
+ */
+export function ProcessPayrollModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  employees,
+  isLoading,
+  initialData,
+  queue = null,
+}) {
+  const isEditing = Boolean(initialData)
+  const isQueued = Boolean(queue)
+  const queuedEmployeeId = queue?.employee?.id ?? null
 
-  const uniqueClients = useMemo(() => [...new Set(employees.map(e => e.client_name).filter(Boolean))], [employees])
-  const uniqueDepts = useMemo(() => [...new Set(employees.map(e => e.department_location).filter(Boolean))], [employees])
+  const [form, setForm] = useState(BLANK_FORM)
+  const [employeeId, setEmployeeId] = useState('')
+  const [error, setError] = useState(null)
 
-  const filteredEmployeeOptions = useMemo(() => {
-    return employees
-      .filter(e => {
-        const matchesClient = !filterClient || e.client_name === filterClient
-        const matchesDept = !filterDept || e.department_location === filterDept
-        return matchesClient && matchesDept
-      })
-      .map(e => ({ value: e.id, label: `${e.name} (${e.position})` }))
-  }, [employees, filterClient, filterDept])
+  const [clientFilter, setClientFilter] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialData) {
-        setFormData({ ...initialData })
-        setSelectedEmployee(employees.find(e => e.id === initialData.employee_id))
-      } else {
-        const cleanState = Object.keys(formData).reduce((acc, key) => ({ ...acc, [key]: '' }), {})
-        setFormData({ ...cleanState, status: 'Pending', mode_of_payment: 'Cash' })
-        setSelectedEmployee(null)
-        setFilterClient('')
-        setFilterDept('')
+    if (!isOpen) return
+
+    setError(null)
+
+    // Bulk mode: a fresh blank form per employee, with the queue's period and
+    // the employee's own bank already filled in. Re-runs on every advance,
+    // because queuedEmployeeId is a dependency.
+    if (queue) {
+      const bank = queue.employee?.bank_type
+      const mode = MODES_OF_PAYMENT.includes(bank) ? bank : 'Cash'
+
+      setForm({
+        ...BLANK_FORM,
+        status: 'Pending',
+        mode_of_payment: mode,
+        pay_period_start: queue.period?.start ?? '',
+        pay_period_end: queue.period?.end ?? '',
+      })
+      setEmployeeId(queue.employee?.id ?? '')
+      return
+    }
+
+    if (initialData) {
+      // Pull across only the fields this form is allowed to submit, so computed
+      // figures from the stored record are never echoed back as if they were
+      // inputs.
+      const next = { ...BLANK_FORM }
+      for (const field of PAYROLL_INPUT_FIELDS) {
+        next[field] = initialData[field] ?? ''
+      }
+      next.pay_period_start = toDateInput(initialData.pay_period_start)
+      next.pay_period_end = toDateInput(initialData.pay_period_end)
+
+      setForm(next)
+      setEmployeeId(initialData.employee_id)
+    } else {
+      setForm({ ...BLANK_FORM, status: 'Pending', mode_of_payment: 'Cash' })
+      setEmployeeId('')
+      setClientFilter('')
+      setDepartmentFilter('')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialData, queuedEmployeeId])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [isOpen])
+
+  const update = (field, value) => setForm((previous) => ({ ...previous, [field]: value }))
+
+  const uniqueClients = useMemo(
+    () => [...new Set(employees.map((employee) => employee.client_name).filter(Boolean))].sort(),
+    [employees],
+  )
+
+  const uniqueDepartments = useMemo(
+    () =>
+      [...new Set(employees.map((employee) => employee.department_location).filter(Boolean))].sort(),
+    [employees],
+  )
+
+  const employeeOptions = useMemo(
+    () =>
+      employees
+        .filter(
+          (employee) =>
+            (!clientFilter || employee.client_name === clientFilter) &&
+            (!departmentFilter || employee.department_location === departmentFilter),
+        )
+        .map((employee) => ({ value: employee.id, label: `${employee.name} (${employee.position})` })),
+    [employees, clientFilter, departmentFilter],
+  )
+
+  const selectedEmployee = useMemo(
+    () => queue?.employee ?? employees.find((employee) => employee.id === employeeId) ?? null,
+    [queue, employees, employeeId],
+  )
+
+  /**
+   * Rates used for the preview.
+   *
+   * When editing, the record's own stored rates are used — the server prices an
+   * edit at the rate the period was originally processed at, so the preview has
+   * to do the same or the two would disagree.
+   */
+  const rates = useMemo(() => {
+    if (isEditing && initialData) {
+      return {
+        daily: toNumber(initialData.daily_rate),
+        hourly: toNumber(initialData.hourly_rate),
       }
     }
-  }, [isOpen, initialData, employees])
 
-  const handleChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }))
-  }
-
-  const handleEmployeeChange = (empId) => {
-    const emp = employees.find(e => e.id === empId);
-    setSelectedEmployee(emp);
-    
-    let mop = 'Cash';
-    if (emp?.bank_type) {
-        if(emp.bank_type === 'AUB') mop = 'AUB';
-        else if(emp.bank_type === 'EAST WEST') mop = 'EAST WEST';
+    return {
+      daily: toNumber(selectedEmployee?.rate),
+      hourly: toNumber(selectedEmployee?.hourly_rate),
     }
-    setFormData(prev => ({ ...prev, employee_id: empId, mode_of_payment: mop }));
+  }, [isEditing, initialData, selectedEmployee])
+
+  const preview = useMemo(
+    () => previewPayroll(form, rates.daily, rates.hourly),
+    [form, rates],
+  )
+
+  const handleEmployeeChange = (value) => {
+    setEmployeeId(value)
+
+    const employee = employees.find((candidate) => candidate.id === value)
+    const bank = employee?.bank_type
+    const mode = MODES_OF_PAYMENT.includes(bank) ? bank : 'Cash'
+
+    update('mode_of_payment', mode)
   }
 
-  // --- Real-time Calculation for Preview ---
-  const preview = useMemo(() => {
-    if (!selectedEmployee) return null
-    
-    const rate = parseFloat(selectedEmployee.rate || 0)
-    const hourly = parseFloat(selectedEmployee.hourly_rate || 0)
-    const getVal = (field) => parseFloat(formData[field]) || 0
+  const handleSubmit = async () => {
+    setError(null)
 
-    const basic = (rate * getVal('total_days_worked')) + (hourly * getVal('total_hours_worked'))
-    const late = (hourly / 60) * getVal('total_late_minutes')
-    
-    const calc = (d, h, m) => (getVal(d) * rate * m) + (getVal(h) * hourly * m)
+    // Blank numeric inputs are sent as null, which the API treats as zero.
+    const payload = Object.fromEntries(
+      PAYROLL_INPUT_FIELDS.map((field) => [field, form[field] === '' ? null : form[field]]),
+    )
 
-    const holiday = 
-      calc('sunday_rest_day_days', 'sunday_rest_day_hours', 1.3) +
-      calc('special_day_days', 'special_day_hours', 1.3) +
-      calc('special_day_rest_day_days', 'special_day_rest_day_hours', 1.5) +
-      calc('regular_holiday_days', 'regular_holiday_hours', 2.0) +
-      calc('regular_holiday_rest_day_days', 'regular_holiday_rest_day_hours', 2.6)
+    if (isEditing) {
+      payload.id = initialData.id
+    } else {
+      payload.employee_id = employeeId
+    }
 
-    const nd = 
-      calc('nd_ordinary_days', 'nd_ordinary_hours', 1.1) +
-      calc('nd_rest_special_days', 'nd_rest_special_hours', 1.43) +
-      calc('nd_regular_holiday_days', 'nd_regular_holiday_hours', 2.2)
+    const result = await onSubmit(payload)
 
-    const ot = 
-      (getVal('ot_regular_hours') * hourly * 1.25) +
-      (getVal('ot_rest_day_hours') * hourly * 1.69) +
-      (getVal('ot_special_day_hours') * hourly * 1.69) +
-      (getVal('ot_special_rest_day_hours') * hourly * 1.95) +
-      (getVal('ot_regular_holiday_hours') * hourly * 2.6)
-
-    const allowance = getVal('allowance_amount')
-    const ecola = getVal('ecola')
-    const adj1 = getVal('adjustment_1')
-    const adj2 = getVal('adjustment_2')
-
-    const gross = basic + holiday + nd + ot + allowance + ecola + adj1 + adj2
-
-    const deductions = late + 
-      getVal('sss_deduction') + getVal('philhealth_deduction') + getVal('pagibig_deduction') +
-      getVal('proc_fee_deduction') + getVal('gbond_deduction') + getVal('uniform_deduction') +
-      getVal('sss_loan_deduction') + getVal('pagibig_loan_deduction') + 
-      getVal('sss_calamity_loan_deduction') + getVal('pagibig_calamity_loan_deduction') +
-      getVal('others_deduction')
-
-    return { gross, deductions, net: gross - deductions }
-  }, [formData, selectedEmployee])
-
-  // Helper to safely multiply for display
-  const getEmployerShare = (val, multiplier) => {
-      const num = parseFloat(val) || 0
-      if(num === 0) return ''
-      return (num * multiplier).toFixed(2)
+    if (result && !result.ok) setError(result.error)
   }
 
   if (!isOpen) return null
 
+  const fieldError = (field) => error?.fieldError?.(field) ?? null
+  const canSubmit = isEditing ? true : Boolean(employeeId)
+
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        className="bg-gray-50 rounded-xl shadow-2xl w-full max-w-[1200px] h-[90vh] flex flex-col overflow-hidden">
-        
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.18 }}
+        role="dialog"
+        aria-modal="true"
+        className="flex h-[92vh] w-full max-w-[1200px] flex-col overflow-hidden rounded-2xl border border-line bg-background shadow-2xl"
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-white border-b flex justify-between items-center shrink-0">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">{initialData ? 'Edit Payroll Record' : 'Process New Payroll'}</h2>
-            <p className="text-xs text-gray-500">Please verify all hours and rates before processing.</p>
+        <div className="shrink-0 border-b border-line bg-rail">
+          <div className="flex items-center justify-between px-6 py-4">
+            <div className="min-w-0">
+              <h2 className="truncate font-semibold text-rail-foreground">
+                {isQueued
+                  ? queue.employee?.name
+                  : isEditing
+                    ? 'Edit payroll record'
+                    : 'Process new payroll'}
+              </h2>
+              <p className="truncate text-xs text-rail-muted">
+                {isQueued
+                  ? `${queue.employee?.position} · ${queue.employee?.client_name || 'No client'}`
+                  : 'Verify every figure before processing — the server recomputes all totals.'}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4">
+              {isQueued && (
+                <span className="whitespace-nowrap rounded-full bg-primary/20 px-3 py-1 text-xs font-bold text-indigo-200">
+                  {queue.position} of {queue.total}
+                </span>
+              )}
+              <button
+                onClick={onClose}
+                aria-label="Close"
+                className="rounded-md p-2 text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full"><X className="h-5 w-5 text-gray-500" /></button>
+
+          {/* Progress through the queue */}
+          {isQueued && (
+            <div className="h-1 w-full bg-rail-hover">
+              <div
+                className="h-full bg-primary transition-[width] duration-300"
+                style={{ width: `${((queue.position - 1) / queue.total) * 100}%` }}
+              />
+            </div>
+          )}
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            
-            {/* LEFT COLUMN: Inputs (8 cols) */}
-            <div className="xl:col-span-8 space-y-6">
-              
-              {/* 1. Employee & Period */}
-              <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
-                {!initialData && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-4 border-b border-gray-100">
-                    <SearchableSelect 
-                      label="Filter by Client" 
-                      options={[{label: 'All Clients', value: ''}, ...uniqueClients.map(c => ({ label: c, value: c }))]}
-                      value={filterClient}
-                      onChange={setFilterClient}
-                      placeholder="All Clients"
+        {/* Body */}
+        <div className="scroll-slim min-h-0 flex-1 overflow-y-auto p-6">
+          {error && (
+            <div className="mb-5">
+              <ErrorSummary error={error} />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            {/* Inputs */}
+            <div className="space-y-6 xl:col-span-8">
+              {/* Employee & period */}
+              <div className="panel space-y-4 p-5">
+                {/* The employee picker's own filters — not needed when the
+                    employee is already fixed, by an edit or by the batch. */}
+                {!isEditing && !isQueued && (
+                  <div className="grid grid-cols-1 gap-4 border-b border-line pb-4 md:grid-cols-2">
+                    <SearchableSelect
+                      label="Filter by client"
+                      options={[
+                        { label: 'All clients', value: '' },
+                        ...uniqueClients.map((client) => ({ label: client, value: client })),
+                      ]}
+                      value={clientFilter}
+                      onChange={setClientFilter}
+                      placeholder="All clients"
                     />
-                    <SearchableSelect 
-                      label="Filter by Dept/Location" 
-                      options={[{label: 'All Locations', value: ''}, ...uniqueDepts.map(d => ({ label: d, value: d }))]}
-                      value={filterDept}
-                      onChange={setFilterDept}
-                      placeholder="All Locations"
+                    <SearchableSelect
+                      label="Filter by dept / location"
+                      options={[
+                        { label: 'All locations', value: '' },
+                        ...uniqueDepartments.map((dept) => ({ label: dept, value: dept })),
+                      ]}
+                      value={departmentFilter}
+                      onChange={setDepartmentFilter}
+                      placeholder="All locations"
                     />
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <SearchableSelect 
-                    label="Employee" 
-                    options={filteredEmployeeOptions}
-                    value={formData.employee_id}
-                    onChange={handleEmployeeChange}
-                    disabled={!!initialData}
-                    placeholder={filteredEmployeeOptions.length === 0 ? "No employees found" : "Select Employee..."}
-                  />
-                  <SearchableSelect 
-                    label="Status" 
-                    options={['Pending', 'Processing', 'Released', 'Paid', 'On Hold'].map(s => ({value:s, label:s}))}
-                    value={formData.status}
-                    onChange={(val) => handleChange('status', val)}
-                  />
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                   <div className="md:col-span-1">
-                      <SearchableSelect 
-                        label="Mode of Payment" 
-                        options={['AUB', 'EAST WEST', 'Cash', 'Palawan'].map(s => ({value:s, label:s}))}
-                        value={formData.mode_of_payment}
-                        onChange={(val) => handleChange('mode_of_payment', val)}
-                      />
-                   </div>
-                   <div className="md:col-span-2 grid grid-cols-2 gap-4">
-                      <CustomDatePicker label="Start Date" value={formData.pay_period_start} onChange={v => handleChange('pay_period_start', v)} />
-                      <CustomDatePicker label="End Date" value={formData.pay_period_end} onChange={v => handleChange('pay_period_end', v)} />
-                   </div>
-                </div>
-              </div>
-
-              {/* 2. Attendance & Time */}
-              <div className="bg-blue-50/50 p-5 rounded-xl border border-blue-100">
-                <SectionHeader icon={Clock} title="Attendance & Basic Time" color="blue" />
-                <div className="grid grid-cols-3 gap-4">
-                    <div className="col-span-2">
-                         <DualInputGroup 
-                            label="Total Time Worked"
-                            dayValue={formData.total_days_worked} onDayChange={v => handleChange('total_days_worked', v)}
-                            hourValue={formData.total_hours_worked} onHourChange={v => handleChange('total_hours_worked', v)}
-                         />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {isQueued ? (
+                    <div className="space-y-1.5">
+                      <span className="eyebrow block">Employee</span>
+                      <p className="rounded-lg border border-line bg-muted px-3 py-2 text-sm font-medium">
+                        {queue.employee?.name}
+                      </p>
+                      <p className="text-[11px] text-subtle">
+                        Set by the batch — use Skip to leave this person out.
+                      </p>
                     </div>
-                  <InputGroup label="Late (Minutes)" value={formData.total_late_minutes} onChange={v => handleChange('total_late_minutes', v)} />
+                  ) : isEditing ? (
+                    <div className="space-y-1.5">
+                      <span className="eyebrow block">Employee</span>
+                      <p className="rounded-lg border border-line bg-muted px-3 py-2 text-sm font-medium">
+                        {initialData.employee_name}
+                      </p>
+                      <p className="text-[11px] text-subtle">
+                        An employee cannot be changed after processing. Delete and reprocess
+                        instead.
+                      </p>
+                    </div>
+                  ) : (
+                    <SearchableSelect
+                      label="Employee"
+                      options={employeeOptions}
+                      value={employeeId}
+                      onChange={handleEmployeeChange}
+                      placeholder={
+                        employeeOptions.length === 0 ? 'No employees found' : 'Select employee…'
+                      }
+                    />
+                  )}
+
+                  <SearchableSelect
+                    label="Status"
+                    options={STATUS_VALUES.map((status) => ({ value: status, label: status }))}
+                    value={form.status}
+                    onChange={(value) => update('status', value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <SearchableSelect
+                    label="Mode of payment"
+                    options={MODES_OF_PAYMENT.map((mode) => ({ value: mode, label: mode }))}
+                    value={form.mode_of_payment}
+                    onChange={(value) => update('mode_of_payment', value)}
+                  />
+
+                  <div>
+                    <CustomDatePicker
+                      label="Start date"
+                      value={form.pay_period_start}
+                      onChange={(value) => update('pay_period_start', value)}
+                    />
+                    {fieldError('pay_period_start') && (
+                      <p className="mt-1 text-[11px] font-medium text-negative">
+                        {fieldError('pay_period_start')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <CustomDatePicker
+                      label="End date"
+                      value={form.pay_period_end}
+                      onChange={(value) => update('pay_period_end', value)}
+                    />
+                    {fieldError('pay_period_end') && (
+                      <p className="mt-1 text-[11px] font-medium text-negative">
+                        {fieldError('pay_period_end')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Rate basis — makes it obvious what the figures are computed from */}
+                {(rates.daily > 0 || rates.hourly > 0) && (
+                  <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-lg bg-accent-soft px-4 py-2.5 text-xs">
+                    <span className="text-accent-foreground">
+                      Daily rate <strong className="tabular-nums">{peso(rates.daily)}</strong>
+                    </span>
+                    <span className="text-accent-foreground">
+                      Hourly rate <strong className="tabular-nums">{peso(rates.hourly)}</strong>
+                    </span>
+                    {isEditing && (
+                      <span className="text-accent-foreground/80">
+                        (rate this period was processed at)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Attendance */}
+              <div className="panel bg-accent-soft/40 p-5">
+                <SectionHeader icon={Clock} title="Attendance & basic time" />
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="col-span-2">
+                    <DayHourInput
+                      label="Total time worked"
+                      dayValue={form.total_days_worked}
+                      onDayChange={(value) => update('total_days_worked', value)}
+                      hourValue={form.total_hours_worked}
+                      onHourChange={(value) => update('total_hours_worked', value)}
+                    />
+                    {fieldError('total_days_worked') && (
+                      <p className="mt-1 text-[11px] font-medium text-negative">
+                        {fieldError('total_days_worked')}
+                      </p>
+                    )}
+                  </div>
+                  <NumberInput
+                    label="Late (minutes)"
+                    value={form.total_late_minutes}
+                    onChange={(value) => update('total_late_minutes', value)}
+                    error={fieldError('total_late_minutes')}
+                  />
                 </div>
               </div>
 
-              {/* 3. Special Pay & OT Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-white p-5 rounded-xl border border-gray-200">
-                  <SectionHeader icon={Calendar} title="Holidays (Days & Hours)" />
+              {/* Premiums */}
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <div className="panel p-5">
+                  <SectionHeader icon={Calendar} title="Holidays (days & hours)" />
                   <div className="space-y-3">
-                    <DualInputGroup label="Sunday / Rest Day (130%)" dayValue={formData.sunday_rest_day_days} onDayChange={v => handleChange('sunday_rest_day_days', v)} hourValue={formData.sunday_rest_day_hours} onHourChange={v => handleChange('sunday_rest_day_hours', v)} />
-                    <DualInputGroup label="Special Day (130%)" dayValue={formData.special_day_days} onDayChange={v => handleChange('special_day_days', v)} hourValue={formData.special_day_hours} onHourChange={v => handleChange('special_day_hours', v)} />
-                    <DualInputGroup label="Spc. Day on Rest Day (150%)" dayValue={formData.special_day_rest_day_days} onDayChange={v => handleChange('special_day_rest_day_days', v)} hourValue={formData.special_day_rest_day_hours} onHourChange={v => handleChange('special_day_rest_day_hours', v)} />
-                    <DualInputGroup label="Regular Holiday (200%)" dayValue={formData.regular_holiday_days} onDayChange={v => handleChange('regular_holiday_days', v)} hourValue={formData.regular_holiday_hours} onHourChange={v => handleChange('regular_holiday_hours', v)} />
-                    <DualInputGroup label="Reg. Hol on Rest Day (260%)" dayValue={formData.regular_holiday_rest_day_days} onDayChange={v => handleChange('regular_holiday_rest_day_days', v)} hourValue={formData.regular_holiday_rest_day_hours} onHourChange={v => handleChange('regular_holiday_rest_day_hours', v)} />
+                    <DayHourInput
+                      label={`Sunday / rest day (${percent(PAYROLL_RATES.SUNDAY_REST_DAY)})`}
+                      dayValue={form.sunday_rest_day_days}
+                      onDayChange={(value) => update('sunday_rest_day_days', value)}
+                      hourValue={form.sunday_rest_day_hours}
+                      onHourChange={(value) => update('sunday_rest_day_hours', value)}
+                    />
+                    <DayHourInput
+                      label={`Special day (${percent(PAYROLL_RATES.SPECIAL_DAY)})`}
+                      dayValue={form.special_day_days}
+                      onDayChange={(value) => update('special_day_days', value)}
+                      hourValue={form.special_day_hours}
+                      onHourChange={(value) => update('special_day_hours', value)}
+                    />
+                    <DayHourInput
+                      label={`Special day on rest day (${percent(PAYROLL_RATES.SPECIAL_DAY_REST_DAY)})`}
+                      dayValue={form.special_day_rest_day_days}
+                      onDayChange={(value) => update('special_day_rest_day_days', value)}
+                      hourValue={form.special_day_rest_day_hours}
+                      onHourChange={(value) => update('special_day_rest_day_hours', value)}
+                    />
+                    <DayHourInput
+                      label={`Regular holiday (${percent(PAYROLL_RATES.REGULAR_HOLIDAY)})`}
+                      dayValue={form.regular_holiday_days}
+                      onDayChange={(value) => update('regular_holiday_days', value)}
+                      hourValue={form.regular_holiday_hours}
+                      onHourChange={(value) => update('regular_holiday_hours', value)}
+                    />
+                    <DayHourInput
+                      label={`Reg. holiday on rest day (${percent(PAYROLL_RATES.REGULAR_HOLIDAY_REST_DAY)})`}
+                      dayValue={form.regular_holiday_rest_day_days}
+                      onDayChange={(value) => update('regular_holiday_rest_day_days', value)}
+                      hourValue={form.regular_holiday_rest_day_hours}
+                      onHourChange={(value) => update('regular_holiday_rest_day_hours', value)}
+                    />
                   </div>
                 </div>
 
                 <div className="space-y-6">
-                  <div className="bg-white p-5 rounded-xl border border-gray-200">
-                    <SectionHeader icon={Clock} title="Night Differential" />
+                  <div className="panel p-5">
+                    <SectionHeader icon={Clock} title="Night differential" />
                     <div className="space-y-3">
-                      <DualInputGroup label="Ordinary (110%)" dayValue={formData.nd_ordinary_days} onDayChange={v => handleChange('nd_ordinary_days', v)} hourValue={formData.nd_ordinary_hours} onHourChange={v => handleChange('nd_ordinary_hours', v)} />
-                      <DualInputGroup label="Rest/Special (143%)" dayValue={formData.nd_rest_special_days} onDayChange={v => handleChange('nd_rest_special_days', v)} hourValue={formData.nd_rest_special_hours} onHourChange={v => handleChange('nd_rest_special_hours', v)} />
-                      <DualInputGroup label="Reg Holiday (220%)" dayValue={formData.nd_regular_holiday_days} onDayChange={v => handleChange('nd_regular_holiday_days', v)} hourValue={formData.nd_regular_holiday_hours} onHourChange={v => handleChange('nd_regular_holiday_hours', v)} />
+                      <DayHourInput
+                        label={`Ordinary (${percent(PAYROLL_RATES.ND_ORDINARY)})`}
+                        dayValue={form.nd_ordinary_days}
+                        onDayChange={(value) => update('nd_ordinary_days', value)}
+                        hourValue={form.nd_ordinary_hours}
+                        onHourChange={(value) => update('nd_ordinary_hours', value)}
+                      />
+                      <DayHourInput
+                        label={`Rest / special (${percent(PAYROLL_RATES.ND_REST_SPECIAL)})`}
+                        dayValue={form.nd_rest_special_days}
+                        onDayChange={(value) => update('nd_rest_special_days', value)}
+                        hourValue={form.nd_rest_special_hours}
+                        onHourChange={(value) => update('nd_rest_special_hours', value)}
+                      />
+                      <DayHourInput
+                        label={`Regular holiday (${percent(PAYROLL_RATES.ND_REGULAR_HOLIDAY)})`}
+                        dayValue={form.nd_regular_holiday_days}
+                        onDayChange={(value) => update('nd_regular_holiday_days', value)}
+                        hourValue={form.nd_regular_holiday_hours}
+                        onHourChange={(value) => update('nd_regular_holiday_hours', value)}
+                      />
                     </div>
                   </div>
 
-                  <div className="bg-white p-5 rounded-xl border border-gray-200">
-                    <SectionHeader icon={Clock} title="Overtime (Hours)" />
+                  <div className="panel p-5">
+                    <SectionHeader icon={Clock} title="Overtime (hours)" />
                     <div className="grid grid-cols-2 gap-3">
-                      <InputGroup label="Regular OT (125%)" value={formData.ot_regular_hours} onChange={v => handleChange('ot_regular_hours', v)} />
-                      <InputGroup label="Rest Day OT (169%)" value={formData.ot_rest_day_hours} onChange={v => handleChange('ot_rest_day_hours', v)} />
-                      <InputGroup label="Special Day OT (169%)" value={formData.ot_special_day_hours} onChange={v => handleChange('ot_special_day_hours', v)} />
-                      <InputGroup label="Spc/Rest OT (195%)" value={formData.ot_special_rest_day_hours} onChange={v => handleChange('ot_special_rest_day_hours', v)} />
-                      <InputGroup label="Reg. Hol OT (260%)" value={formData.ot_regular_holiday_hours} onChange={v => handleChange('ot_regular_holiday_hours', v)} className="col-span-2" />
+                      <NumberInput
+                        label={`Regular OT (${percent(PAYROLL_RATES.OT_REGULAR)})`}
+                        value={form.ot_regular_hours}
+                        onChange={(value) => update('ot_regular_hours', value)}
+                      />
+                      <NumberInput
+                        label={`Rest day OT (${percent(PAYROLL_RATES.OT_REST_DAY)})`}
+                        value={form.ot_rest_day_hours}
+                        onChange={(value) => update('ot_rest_day_hours', value)}
+                      />
+                      <NumberInput
+                        label={`Special day OT (${percent(PAYROLL_RATES.OT_SPECIAL_DAY)})`}
+                        value={form.ot_special_day_hours}
+                        onChange={(value) => update('ot_special_day_hours', value)}
+                      />
+                      <NumberInput
+                        label={`Special / rest OT (${percent(PAYROLL_RATES.OT_SPECIAL_REST_DAY)})`}
+                        value={form.ot_special_rest_day_hours}
+                        onChange={(value) => update('ot_special_rest_day_hours', value)}
+                      />
+                      <NumberInput
+                        label={`Reg. holiday OT (${percent(PAYROLL_RATES.OT_REGULAR_HOLIDAY)})`}
+                        value={form.ot_regular_holiday_hours}
+                        onChange={(value) => update('ot_regular_holiday_hours', value)}
+                        className="col-span-2"
+                      />
                     </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* RIGHT COLUMN */}
-            <div className="xl:col-span-4 space-y-6">
-              
-              {/* ALLOWANCE & NEW FIELDS */}
-              <div className="bg-green-50/50 p-5 rounded-xl border border-green-100">
-                <SectionHeader icon={Banknote} title="Additional Earnings" color="green" />
+            {/* Earnings & deductions */}
+            <div className="space-y-6 xl:col-span-4">
+              <div className="panel bg-positive-soft/50 p-5">
+                <SectionHeader icon={Banknote} title="Additional earnings" />
                 <div className="space-y-3">
-                  <InputGroup label="Allowance" value={formData.allowance_amount} onChange={v => handleChange('allowance_amount', v)} />
-                  <InputGroup label="Allowance Remarks" type="text" value={formData.allowance_remarks} onChange={v => handleChange('allowance_remarks', v)} placeholder="e.g. Rice Subsidy" />
-                  
-                  <div className="border-t border-green-200 my-2"></div>
-                  
-                  {/* NEW FIELDS */}
-                  <InputGroup label="ECOLA" value={formData.ecola} onChange={v => handleChange('ecola', v)} />
-                  <InputGroup label="Adjustment 1" value={formData.adjustment_1} onChange={v => handleChange('adjustment_1', v)} />
-                  <InputGroup label="Adjustment 2" value={formData.adjustment_2} onChange={v => handleChange('adjustment_2', v)} />
+                  <NumberInput
+                    label="Allowance"
+                    value={form.allowance_amount}
+                    onChange={(value) => update('allowance_amount', value)}
+                  />
+                  <TextInput
+                    label="Allowance remarks"
+                    value={form.allowance_remarks}
+                    onChange={(value) => update('allowance_remarks', value)}
+                    placeholder="e.g. Rice subsidy"
+                  />
+
+                  <div className="my-2 border-t border-line" />
+
+                  <NumberInput
+                    label="ECOLA"
+                    value={form.ecola}
+                    onChange={(value) => update('ecola', value)}
+                  />
+                  <NumberInput
+                    label="Adjustment 1 (may be negative)"
+                    value={form.adjustment_1}
+                    onChange={(value) => update('adjustment_1', value)}
+                  />
+                  <NumberInput
+                    label="Adjustment 2 (may be negative)"
+                    value={form.adjustment_2}
+                    onChange={(value) => update('adjustment_2', value)}
+                  />
                 </div>
               </div>
 
-              {/* DEDUCTIONS */}
-              <div className="bg-red-50/50 p-5 rounded-xl border border-red-100">
-                <SectionHeader icon={Wallet} title="Deductions" color="red" />
+              <div className="panel bg-negative-soft/50 p-5">
+                <SectionHeader icon={Wallet} title="Deductions" />
+
                 <div className="space-y-4">
-                  
-                  {/* GOVERNMENT DEDUCTIONS (SIDE BY SIDE) */}
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-red-700 uppercase block">Government Shares</label>
-                    
-                    {/* SSS */}
+                    <p className="text-[10px] font-bold uppercase text-negative">
+                      Government shares
+                    </p>
+
                     <div className="grid grid-cols-2 gap-2">
-                      <InputGroup label="SSS (EE)" value={formData.sss_deduction} onChange={v => handleChange('sss_deduction', v)} />
-                      <InputGroup label="SSS (ER)" value={getEmployerShare(formData.sss_deduction, 2)} readOnly={true} onChange={() => {}} />
+                      <NumberInput
+                        label="SSS (EE)"
+                        value={form.sss_deduction}
+                        onChange={(value) => update('sss_deduction', value)}
+                      />
+                      <NumberInput
+                        label="SSS (ER)"
+                        value={employerShare(
+                          form.sss_deduction,
+                          PAYROLL_RATES.EMPLOYER_SHARE_SSS,
+                        )}
+                        readOnly
+                        onChange={() => {}}
+                      />
                     </div>
 
-                    {/* PhilHealth */}
                     <div className="grid grid-cols-2 gap-2">
-                      <InputGroup label="PhilHealth (EE)" value={formData.philhealth_deduction} onChange={v => handleChange('philhealth_deduction', v)} />
-                      <InputGroup label="PhilHealth (ER)" value={getEmployerShare(formData.philhealth_deduction, 1)} readOnly={true} onChange={() => {}} />
+                      <NumberInput
+                        label="PhilHealth (EE)"
+                        value={form.philhealth_deduction}
+                        onChange={(value) => update('philhealth_deduction', value)}
+                      />
+                      <NumberInput
+                        label="PhilHealth (ER)"
+                        value={employerShare(
+                          form.philhealth_deduction,
+                          PAYROLL_RATES.EMPLOYER_SHARE_PHILHEALTH,
+                        )}
+                        readOnly
+                        onChange={() => {}}
+                      />
                     </div>
 
-                    {/* Pag-IBIG */}
                     <div className="grid grid-cols-2 gap-2">
-                      <InputGroup label="Pag-IBIG (EE)" value={formData.pagibig_deduction} onChange={v => handleChange('pagibig_deduction', v)} />
-                      <InputGroup label="Pag-IBIG (ER)" value={getEmployerShare(formData.pagibig_deduction, 1)} readOnly={true} onChange={() => {}} />
+                      <NumberInput
+                        label="Pag-IBIG (EE)"
+                        value={form.pagibig_deduction}
+                        onChange={(value) => update('pagibig_deduction', value)}
+                      />
+                      <NumberInput
+                        label="Pag-IBIG (ER)"
+                        value={employerShare(
+                          form.pagibig_deduction,
+                          PAYROLL_RATES.EMPLOYER_SHARE_PAGIBIG,
+                        )}
+                        readOnly
+                        onChange={() => {}}
+                      />
                     </div>
                   </div>
 
-                  {/* OTHER DEDUCTIONS */}
-                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-red-200/50">
-                    <InputGroup label="G-Bond" value={formData.gbond_deduction} onChange={v => handleChange('gbond_deduction', v)} />
-                    <InputGroup label="Proc. Fee" value={formData.proc_fee_deduction} onChange={v => handleChange('proc_fee_deduction', v)} />
-                    <InputGroup label="Uniform" value={formData.uniform_deduction} onChange={v => handleChange('uniform_deduction', v)} />
+                  <div className="grid grid-cols-2 gap-3 border-t border-line pt-3">
+                    <NumberInput
+                      label="G-Bond"
+                      value={form.gbond_deduction}
+                      onChange={(value) => update('gbond_deduction', value)}
+                    />
+                    <NumberInput
+                      label="Proc. fee"
+                      value={form.proc_fee_deduction}
+                      onChange={(value) => update('proc_fee_deduction', value)}
+                    />
+                    <NumberInput
+                      label="Uniform"
+                      value={form.uniform_deduction}
+                      onChange={(value) => update('uniform_deduction', value)}
+                    />
                   </div>
 
-                  <div className="pt-2 border-t border-red-200/50">
-                    <label className="text-[10px] font-bold text-red-700 uppercase mb-2 block">Loans</label>
+                  <div className="border-t border-line pt-3">
+                    <p className="mb-2 text-[10px] font-bold uppercase text-negative">Loans</p>
                     <div className="grid grid-cols-2 gap-3">
-                      <InputGroup label="SSS Loan" value={formData.sss_loan_deduction} onChange={v => handleChange('sss_loan_deduction', v)} />
-                      <InputGroup label="Pag-IBIG Loan" value={formData.pagibig_loan_deduction} onChange={v => handleChange('pagibig_loan_deduction', v)} />
-                      <InputGroup label="SSS Calamity" value={formData.sss_calamity_loan_deduction} onChange={v => handleChange('sss_calamity_loan_deduction', v)} />
-                      <InputGroup label="Pag-IBIG Cal." value={formData.pagibig_calamity_loan_deduction} onChange={v => handleChange('pagibig_calamity_loan_deduction', v)} />
+                      <NumberInput
+                        label="SSS loan"
+                        value={form.sss_loan_deduction}
+                        onChange={(value) => update('sss_loan_deduction', value)}
+                      />
+                      <NumberInput
+                        label="Pag-IBIG loan"
+                        value={form.pagibig_loan_deduction}
+                        onChange={(value) => update('pagibig_loan_deduction', value)}
+                      />
+                      <NumberInput
+                        label="SSS calamity"
+                        value={form.sss_calamity_loan_deduction}
+                        onChange={(value) => update('sss_calamity_loan_deduction', value)}
+                      />
+                      <NumberInput
+                        label="Pag-IBIG calamity"
+                        value={form.pagibig_calamity_loan_deduction}
+                        onChange={(value) => update('pagibig_calamity_loan_deduction', value)}
+                      />
                     </div>
                   </div>
-                  
-                  <div className="pt-2">
-                    <InputGroup label="Other Deductions" value={formData.others_deduction} onChange={v => handleChange('others_deduction', v)} />
-                    <input type="text" value={formData.others_deduction_remarks} onChange={e => handleChange('others_deduction_remarks', e.target.value)} placeholder="Remarks for others..." className="w-full mt-1 px-2 py-1 bg-white border border-gray-200 rounded text-xs"/>
+
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <NumberInput
+                      label="Other deductions"
+                      value={form.others_deduction}
+                      onChange={(value) => update('others_deduction', value)}
+                    />
+                    <TextInput
+                      label="Remarks"
+                      value={form.others_deduction_remarks}
+                      onChange={(value) => update('others_deduction_remarks', value)}
+                      placeholder="Remarks for others…"
+                    />
                   </div>
                 </div>
               </div>
             </div>
-
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="bg-white border-t p-4 flex justify-between items-center shrink-0 shadow-lg z-10">
-          <div className="flex gap-8 text-sm">
-             <div><span className="text-gray-500 text-xs block uppercase">Gross Pay</span><span className="font-bold text-green-600 text-lg">₱{preview?.gross.toLocaleString(undefined, {minimumFractionDigits:2}) || '0.00'}</span></div>
-             <div><span className="text-gray-500 text-xs block uppercase">Deductions</span><span className="font-bold text-red-600 text-lg">₱{preview?.deductions.toLocaleString(undefined, {minimumFractionDigits:2}) || '0.00'}</span></div>
+        {/* Footer — live preview */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-line bg-card p-4 shadow-lg">
+          <div className="flex gap-8">
+            <div>
+              <span className="eyebrow block">Gross pay</span>
+              <span className="text-lg font-bold tabular-nums text-positive">
+                {peso(preview.gross)}
+              </span>
+            </div>
+            <div>
+              <span className="eyebrow block">Deductions</span>
+              <span className="text-lg font-bold tabular-nums text-negative">
+                {peso(preview.deductions)}
+              </span>
+            </div>
           </div>
+
           <div className="flex items-center gap-6">
-            <div className="text-right"><span className="text-gray-500 text-xs block uppercase">Net Pay</span><span className="font-bold text-blue-700 text-2xl">₱{preview?.net.toLocaleString(undefined, {minimumFractionDigits:2}) || '0.00'}</span></div>
-            <Button onClick={() => onSubmit(formData)} disabled={isLoading || !formData.employee_id} className="bg-blue-600 hover:bg-blue-700 h-12 px-8">{isLoading ? <Loader2 className="animate-spin mr-2"/> : <Save className="mr-2"/>}{initialData ? 'Update Payroll' : 'Process Payroll'}</Button>
+            <div className="text-right">
+              <span className="eyebrow block">Net pay</span>
+              <span
+                className={`text-2xl font-bold tabular-nums ${
+                  preview.net < 0 ? 'text-negative' : 'text-accent'
+                }`}
+              >
+                {peso(preview.net)}
+              </span>
+            </div>
+
+            {isQueued && (
+              <button
+                onClick={queue.onSkip}
+                disabled={isLoading}
+                className="h-12 rounded-lg border border-line px-5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60"
+              >
+                Skip
+              </button>
+            )}
+
+            <button
+              onClick={handleSubmit}
+              disabled={isLoading || !canSubmit}
+              className="flex h-12 items-center gap-2 rounded-lg bg-primary px-8 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              {isQueued
+                ? queue.position < queue.total
+                  ? 'Save & next'
+                  : 'Save & finish'
+                : isEditing
+                  ? 'Update payroll'
+                  : 'Process payroll'}
+            </button>
           </div>
         </div>
-
       </motion.div>
     </div>
   )
 }
 
-// ... ViewPayrollModal remains mostly unchanged, you can add new fields there if you want them displayed in view mode ... 
-export const ViewPayrollModal = ({ isOpen, onClose, payroll }) => {
+/* ========================================================================== */
+/* View payroll                                                               */
+/* ========================================================================== */
+
+const DEDUCTION_ROWS = [
+  ['late_deduction', 'Late deduction'],
+  ['sss_deduction', 'SSS'],
+  ['philhealth_deduction', 'PhilHealth'],
+  ['pagibig_deduction', 'Pag-IBIG'],
+  ['gbond_deduction', 'G-Bond'],
+  ['uniform_deduction', 'Uniform'],
+  ['proc_fee_deduction', 'Processing fee'],
+  ['sss_loan_deduction', 'SSS loan'],
+  ['pagibig_loan_deduction', 'Pag-IBIG loan'],
+  ['sss_calamity_loan_deduction', 'SSS calamity loan'],
+  ['pagibig_calamity_loan_deduction', 'Pag-IBIG calamity loan'],
+]
+
+export function ViewPayrollModal({ isOpen, onClose, payroll }) {
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
+
   if (!isOpen || !payroll) return null
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'N/A'
-    return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' })
-  }
+  const net = toNumber(payroll.net_pay)
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-hidden flex flex-col">
-        <div className="bg-slate-900 p-6 text-white shrink-0">
-          <div className="flex justify-between items-start">
-            <div><h2 className="text-2xl font-bold">{payroll.employee_name}</h2><p className="text-slate-400 text-sm">{payroll.position} • {payroll.id_number}</p></div>
-            <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-full"><X className="w-5 h-5" /></button>
-          </div>
-          <div className="mt-4 flex justify-between text-xs text-slate-400 font-mono">
-             <span>{formatDate(payroll.pay_period_start)} to {formatDate(payroll.pay_period_end)}</span>
-             <span>ID: {payroll.id}</span>
-          </div>
-        </div>
-        <div className="p-6 overflow-y-auto space-y-6">
-          <div>
-            <h3 className="text-xs font-bold text-green-600 uppercase mb-3 border-b border-green-100 pb-1">Earnings</h3>
-            <div className="space-y-1">
-              <DetailRow label="Basic Salary" subLabel={`${payroll.total_days_worked} days`} value={parseFloat(payroll.basic_salary)} />
-              {(parseFloat(payroll.holiday_pay) > 0) && <DetailRow label="Holiday & Premiums" value={parseFloat(payroll.holiday_pay)} />}
-              {(parseFloat(payroll.night_diff_pay) > 0) && <DetailRow label="Night Differential" value={parseFloat(payroll.night_diff_pay)} />}
-              {(parseFloat(payroll.overtime_pay) > 0) && <DetailRow label="Overtime Pay" value={parseFloat(payroll.overtime_pay)} />}
-              
-              {(parseFloat(payroll.allowance_amount) > 0) && <DetailRow label="Allowance" subLabel={payroll.allowance_remarks} value={parseFloat(payroll.allowance_amount)} />}
-              {(parseFloat(payroll.ecola) > 0) && <DetailRow label="ECOLA" value={parseFloat(payroll.ecola)} />}
-              {(parseFloat(payroll.adjustment_1) > 0) && <DetailRow label="Adjustment 1" value={parseFloat(payroll.adjustment_1)} />}
-              {(parseFloat(payroll.adjustment_2) > 0) && <DetailRow label="Adjustment 2" value={parseFloat(payroll.adjustment_2)} />}
-              
-              <div className="pt-2 mt-2 border-t border-gray-100"><DetailRow label="Total Gross Pay" value={parseFloat(payroll.gross_pay)} isBold /></div>
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.18 }}
+        role="dialog"
+        aria-modal="true"
+        className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+      >
+        <div className="shrink-0 bg-rail p-6 text-rail-foreground">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="truncate text-xl font-bold">{payroll.employee_name}</h2>
+              <p className="truncate text-sm text-rail-muted">
+                {payroll.position}
+                {payroll.id_number ? ` · ${payroll.id_number}` : ''}
+              </p>
             </div>
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="rounded-md p-1.5 text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <div>
-            <h3 className="text-xs font-bold text-red-600 uppercase mb-3 border-b border-red-100 pb-1">Deductions</h3>
-            <div className="space-y-1">
-              {parseFloat(payroll.late_deduction) > 0 && <DetailRow label="Late Deduction" value={parseFloat(payroll.late_deduction)} isDeduction />}
-              {parseFloat(payroll.sss_deduction) > 0 && <DetailRow label="SSS" value={parseFloat(payroll.sss_deduction)} isDeduction />}
-              {parseFloat(payroll.philhealth_deduction) > 0 && <DetailRow label="PhilHealth" value={parseFloat(payroll.philhealth_deduction)} isDeduction />}
-              {parseFloat(payroll.pagibig_deduction) > 0 && <DetailRow label="Pag-IBIG" value={parseFloat(payroll.pagibig_deduction)} isDeduction />}
-              {/* Other deductions... */}
-              {parseFloat(payroll.gbond_deduction) > 0 && <DetailRow label="G-Bond" value={parseFloat(payroll.gbond_deduction)} isDeduction />}
-              {parseFloat(payroll.uniform_deduction) > 0 && <DetailRow label="Uniform" value={parseFloat(payroll.uniform_deduction)} isDeduction />}
-              {parseFloat(payroll.proc_fee_deduction) > 0 && <DetailRow label="Processing Fee" value={parseFloat(payroll.proc_fee_deduction)} isDeduction />}
-              {parseFloat(payroll.sss_loan_deduction) > 0 && <DetailRow label="SSS Loan" value={parseFloat(payroll.sss_loan_deduction)} isDeduction />}
-              {parseFloat(payroll.pagibig_loan_deduction) > 0 && <DetailRow label="Pag-IBIG Loan" value={parseFloat(payroll.pagibig_loan_deduction)} isDeduction />}
-              {parseFloat(payroll.sss_calamity_loan_deduction) > 0 && <DetailRow label="SSS Calamity" value={parseFloat(payroll.sss_calamity_loan_deduction)} isDeduction />}
-              {parseFloat(payroll.pagibig_calamity_loan_deduction) > 0 && <DetailRow label="Pag-IBIG Calamity" value={parseFloat(payroll.pagibig_calamity_loan_deduction)} isDeduction />}
-              {parseFloat(payroll.others_deduction) > 0 && <DetailRow label="Others" subLabel={payroll.others_deduction_remarks} value={parseFloat(payroll.others_deduction)} isDeduction />}
-              <div className="pt-2 mt-2 border-t border-red-100"><DetailRow label="Total Deductions" value={parseFloat(payroll.total_deductions)} isDeduction isBold /></div>
-            </div>
-          </div>
-        </div>
-        <div className="bg-gray-50 p-6 border-t shrink-0 flex justify-between items-center">
-          <div className="text-left"><span className="text-gray-400 text-xs font-bold uppercase block mb-1">Payment Method</span><span className="text-gray-900 font-bold bg-gray-200 px-3 py-1 rounded-full text-xs">{payroll.mode_of_payment || 'N/A'}</span></div>
-          <div className="text-right"><span className="text-gray-500 font-medium text-sm block">Net Pay</span><span className="text-3xl font-bold text-slate-900">₱{parseFloat(payroll.net_pay).toLocaleString(undefined, {minimumFractionDigits: 2})}</span></div>
-        </div>
-      </motion.div>
-    </div>
-  )
-}
 
-export const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, isDeleting }) => {
-  if (!isOpen) return null
-  return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} className="bg-white rounded-xl shadow-xl max-w-sm w-full p-6 text-center">
-        <div className="mx-auto w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mb-4"><AlertCircle className="w-6 h-6 text-red-600" /></div>
-        <h3 className="text-lg font-bold mb-2">Delete Record?</h3>
-        <p className="text-gray-500 text-sm mb-6">This action cannot be undone.</p>
-        <div className="flex gap-3"><Button variant="outline" onClick={onClose} className="flex-1">Cancel</Button><Button className="flex-1 bg-red-600 hover:bg-red-700" onClick={onConfirm} disabled={isDeleting}>{isDeleting ? <Loader2 className="animate-spin" /> : "Delete"}</Button></div>
+          <div className="mt-4 flex justify-between text-xs text-rail-muted">
+            <span>
+              {shortDate(payroll.pay_period_start)} to {shortDate(payroll.pay_period_end)}
+            </span>
+            <span>Record #{payroll.id}</span>
+          </div>
+        </div>
+
+        <div className="scroll-slim min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
+          <div>
+            <h3 className="mb-3 border-b border-positive/20 pb-1 text-xs font-bold uppercase tracking-wider text-positive">
+              Earnings
+            </h3>
+            <div>
+              <DetailRow
+                label="Basic salary"
+                subLabel={`${payroll.total_days_worked} day(s), ${payroll.total_hours_worked} hour(s)`}
+                value={toNumber(payroll.basic_salary)}
+              />
+              {toNumber(payroll.holiday_pay) > 0 && (
+                <DetailRow label="Holiday & premiums" value={toNumber(payroll.holiday_pay)} />
+              )}
+              {toNumber(payroll.night_diff_pay) > 0 && (
+                <DetailRow label="Night differential" value={toNumber(payroll.night_diff_pay)} />
+              )}
+              {toNumber(payroll.overtime_pay) > 0 && (
+                <DetailRow label="Overtime pay" value={toNumber(payroll.overtime_pay)} />
+              )}
+              {toNumber(payroll.allowance_amount) > 0 && (
+                <DetailRow
+                  label="Allowance"
+                  subLabel={payroll.allowance_remarks}
+                  value={toNumber(payroll.allowance_amount)}
+                />
+              )}
+              {toNumber(payroll.ecola) > 0 && (
+                <DetailRow label="ECOLA" value={toNumber(payroll.ecola)} />
+              )}
+              {toNumber(payroll.adjustment_1) !== 0 && (
+                <DetailRow label="Adjustment 1" value={toNumber(payroll.adjustment_1)} />
+              )}
+              {toNumber(payroll.adjustment_2) !== 0 && (
+                <DetailRow label="Adjustment 2" value={toNumber(payroll.adjustment_2)} />
+              )}
+
+              <div className="mt-2 border-t border-line pt-2">
+                <DetailRow label="Total gross pay" value={toNumber(payroll.gross_pay)} isBold />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-3 border-b border-negative/20 pb-1 text-xs font-bold uppercase tracking-wider text-negative">
+              Deductions
+            </h3>
+            <div>
+              {DEDUCTION_ROWS.map(([field, label]) =>
+                toNumber(payroll[field]) > 0 ? (
+                  <DetailRow
+                    key={field}
+                    label={label}
+                    value={toNumber(payroll[field])}
+                    isDeduction
+                  />
+                ) : null,
+              )}
+              {toNumber(payroll.others_deduction) > 0 && (
+                <DetailRow
+                  label="Others"
+                  subLabel={payroll.others_deduction_remarks}
+                  value={toNumber(payroll.others_deduction)}
+                  isDeduction
+                />
+              )}
+
+              <div className="mt-2 border-t border-line pt-2">
+                <DetailRow
+                  label="Total deductions"
+                  value={toNumber(payroll.total_deductions)}
+                  isDeduction
+                  isBold
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-3 border-b border-line pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Employer shares
+            </h3>
+            <p className="mb-2 text-[11px] leading-snug text-subtle">
+              An employer cost, not deducted from the employee.
+            </p>
+            <div>
+              <DetailRow label="SSS" value={toNumber(payroll.sss_employer_share)} />
+              <DetailRow label="PhilHealth" value={toNumber(payroll.philhealth_employer_share)} />
+              <DetailRow label="Pag-IBIG" value={toNumber(payroll.pagibig_employer_share)} />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center justify-between border-t border-line bg-muted/50 p-6">
+          <div>
+            <span className="eyebrow block">Payment method</span>
+            <span className="mt-1 inline-block rounded-full bg-card px-3 py-1 text-xs font-bold ring-1 ring-inset ring-line">
+              {payroll.mode_of_payment || 'N/A'}
+            </span>
+          </div>
+          <div className="text-right">
+            <span className="eyebrow block">Net pay</span>
+            <span
+              className={`text-3xl font-bold tabular-nums ${
+                net < 0 ? 'text-negative' : 'text-foreground'
+              }`}
+            >
+              {peso(net)}
+            </span>
+          </div>
+        </div>
       </motion.div>
     </div>
   )

@@ -191,8 +191,10 @@ export const generateDeductionPDF = ({
   // --- SIGNATURES SECTION ---
   let finalY = doc.lastAutoTable.finalY + 20;
 
-  // Check if signatures fit on page
-  if (finalY > doc.internal.pageSize.getHeight() - 40) {
+  // Check if signatures fit on page. The block ends at finalY + 20 (the
+  // names) and the page number sits 10mm from the bottom, so leave room for
+  // both rather than letting the names run off the edge.
+  if (finalY > doc.internal.pageSize.getHeight() - 50) {
     doc.addPage();
     finalY = 40;
   }

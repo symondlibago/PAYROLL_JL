@@ -6,30 +6,34 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Restrict a route to specific roles, e.g. ->middleware('role:admin').
+ *
+ * Registered as the `role` alias in Http\Kernel. This class existed before but
+ * was never registered and never applied to a route, so every role check in the
+ * system was happening in the browser only.
+ */
 class RoleMiddleware
 {
-    /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
-    public function handle(Request $request, Closure $next, ...$roles): Response
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        if (!$request->user()) {
+        $user = $request->user();
+
+        if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized'
+                'message' => 'Unauthenticated.',
             ], 401);
         }
 
-        if (!in_array($request->user()->role, $roles)) {
+        if (! in_array($user->role, $roles, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Access denied. Insufficient permissions.'
+                'message' => 'Access denied. This action requires one of the following roles: '
+                    .implode(', ', $roles).'.',
             ], 403);
         }
 
         return $next($request);
     }
 }
-

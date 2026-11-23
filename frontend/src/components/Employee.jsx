@@ -1,116 +1,299 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, Loader2, Search, Edit2, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button.jsx';
-import { Card, CardContent } from '@/components/ui/card.jsx';
-import { authenticatedRequest, deleteEmployee } from '../utils/auth';
-import { AddEmployeeModal } from './EmployeeModals';
-import { SearchableSelect } from './CustomInputs';
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Edit2, Loader2, Plus, Search, Trash2, UserX } from 'lucide-react'
+import { api } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
+import { peso } from '@/lib/format'
+import { PERMISSIONS } from '@/lib/permissions'
+import { AddEmployeeModal } from './EmployeeModals'
+import { ConfirmDialog, Toast } from './Feedback'
+import { SearchableSelect } from './CustomInputs'
 
 export default function Employee() {
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedEmployee, setSelectedEmployee] = useState(null);
-  
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterPosition, setFilterPosition] = useState('All');
-  const [filterClient, setFilterClient] = useState('All');
-  const [filterDept, setFilterDept] = useState('All');
+  // Opening this page needs `employees.view`; adding, editing and archiving
+  // need `employees.manage` on top of it, which is a separate tick.
+  const { can } = useAuth()
+  const canManage = can(PERMISSIONS.EMPLOYEES_MANAGE)
 
-  const fetchEmployees = async () => {
-    setLoading(true);
+  const [employees, setEmployees] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+
+  const [isFormOpen, setIsFormOpen] = useState(false)
+  const [selected, setSelected] = useState(null)
+
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [toast, setToast] = useState(null)
+
+  const [searchTerm, setSearchTerm] = useState('')
+  const [positionFilter, setPositionFilter] = useState('All')
+  const [clientFilter, setClientFilter] = useState('All')
+  const [departmentFilter, setDepartmentFilter] = useState('All')
+
+  const load = useCallback(async (signal) => {
+    setIsLoading(true)
+    setLoadError(null)
+
     try {
-      const response = await authenticatedRequest('/employees');
-      const data = await response.json();
-      if (data.success) setEmployees(data.data);
-    } catch (error) { console.error(error); } finally { setLoading(false); }
-  };
-
-  useEffect(() => { fetchEmployees(); }, []);
-
-  const getOptions = (key) => {
-    const uniqueValues = [...new Set(employees.map(emp => emp[key]).filter(Boolean))];
-    return [{ label: `All ${key.replace('_', ' ')}s`, value: 'All' }, 
-            ...uniqueValues.map(val => ({ label: val, value: val }))];
-  };
-
-  const filteredEmployees = useMemo(() => {
-    return employees.filter(emp => {
-      const matchesSearch = (emp.name?.toLowerCase().includes(searchTerm.toLowerCase())) || (emp.id_number?.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchesPos = filterPosition === 'All' || emp.position === filterPosition;
-      const matchesCli = filterClient === 'All' || emp.client_name === filterClient;
-      const matchesDep = filterDept === 'All' || emp.department_location === filterDept;
-      return matchesSearch && matchesPos && matchesCli && matchesDep;
-    });
-  }, [employees, searchTerm, filterPosition, filterClient, filterDept]);
-
-  const handleEdit = (employee) => { setSelectedEmployee(employee); setIsModalOpen(true); };
-  const handleAddNew = () => { setSelectedEmployee(null); setIsModalOpen(true); };
-
-  const handleDelete = async (id) => {
-    if (window.confirm("Delete this employee?")) {
-      await deleteEmployee(id);
-      fetchEmployees();
+      const response = await api.listEmployees(undefined, signal)
+      setEmployees(response.data ?? [])
+    } catch (error) {
+      if (error.name === 'AbortError') return
+      setLoadError(error.message)
+    } finally {
+      // Not on an abort: React StrictMode aborts the first request in
+        // development, and clearing the flag here would render the
+        // "could not load" panel for a frame before the real response.
+        if (! signal?.aborted) setIsLoading(false)
     }
-  };
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    load(controller.signal)
+    return () => controller.abort()
+  }, [load])
+
+  /** Distinct non-empty values for a column, across every employee. */
+  const valuesFor = useCallback(
+    (key) => [...new Set(employees.map((employee) => employee[key]).filter(Boolean))].sort(),
+    [employees],
+  )
+
+  const optionsFor = useCallback(
+    (key, label) => [
+      { label: `All ${label}`, value: 'All' },
+      ...valuesFor(key).map((value) => ({ label: value, value })),
+    ],
+    [valuesFor],
+  )
+
+  // Fed to the add/edit form so client and location suggest what is already
+  // in use instead of being retyped from memory each time.
+  const clientOptions = useMemo(() => valuesFor('client_name'), [valuesFor])
+  const locationOptions = useMemo(() => valuesFor('department_location'), [valuesFor])
+
+  const filtered = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase()
+
+    return employees.filter((employee) => {
+      const matchesSearch =
+        !term ||
+        employee.name?.toLowerCase().includes(term) ||
+        employee.id_number?.toLowerCase().includes(term) ||
+        employee.position?.toLowerCase().includes(term)
+
+      return (
+        matchesSearch &&
+        (positionFilter === 'All' || employee.position === positionFilter) &&
+        (clientFilter === 'All' || employee.client_name === clientFilter) &&
+        (departmentFilter === 'All' || employee.department_location === departmentFilter)
+      )
+    })
+  }, [employees, searchTerm, positionFilter, clientFilter, departmentFilter])
+
+  const handleDelete = async () => {
+    if (!pendingDelete) return
+    setIsDeleting(true)
+
+    try {
+      await api.deleteEmployee(pendingDelete.id)
+      setPendingDelete(null)
+      setToast({ tone: 'success', message: `${pendingDelete.name} was deleted.` })
+      load()
+    } catch (error) {
+      // A 409 means the employee has payroll history, which must be preserved.
+      setPendingDelete(null)
+      setToast({ tone: 'error', message: error.message })
+    } finally {
+      setIsDeleting(false)
+    }
+  }
 
   return (
-    <div className="p-8 bg-gray-50 min-h-screen space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-4xl font-extrabold text-gray-900 tracking-tight">Workforce</h1>
-        <Button onClick={handleAddNew} className="bg-indigo-700 h-12 rounded-xl px-6"><Plus className="mr-2" /> Add Employee</Button>
-      </div>
+    <div className="mx-auto max-w-[1500px] space-y-6 p-6 lg:p-8">
+      {toast && <Toast {...toast} onClose={() => setToast(null)} />}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-        <div className="space-y-1.5">
-          <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Search</label>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input className="pl-10 pr-4 py-2.5 w-full border border-gray-300 rounded-xl text-sm" placeholder="Name or ID..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-          </div>
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Workforce</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isLoading
+              ? 'Loading employees…'
+              : `${filtered.length} of ${employees.length} employee(s)`}
+          </p>
         </div>
-        <div className="space-y-1.5"><label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Position</label><SearchableSelect options={getOptions('position')} value={filterPosition} onChange={setFilterPosition} /></div>
-        <div className="space-y-1.5"><label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Client</label><SearchableSelect options={getOptions('client_name')} value={filterClient} onChange={setFilterClient} /></div>
-        <div className="space-y-1.5"><label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Location</label><SearchableSelect options={getOptions('department_location')} value={filterDept} onChange={setFilterDept} /></div>
+
+        {canManage && (
+          <button
+            onClick={() => {
+              setSelected(null)
+              setIsFormOpen(true)
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-accent-foreground"
+          >
+            <Plus className="h-4 w-4" />
+            Add employee
+          </button>
+        )}
       </div>
 
-      <Card className="border-none shadow-xl rounded-2xl overflow-hidden">
-        <CardContent className="p-0">
-          {loading ? <div className="p-20 flex justify-center"><Loader2 className="animate-spin text-indigo-700" /></div> : (
-            <table className="w-full text-left">
-              <thead className="bg-gray-50 border-b">
+      {/* Filters */}
+      <div className="panel p-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="space-y-1.5">
+            <label htmlFor="employee-search" className="eyebrow block">
+              Search
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
+              <input
+                id="employee-search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Name, ID or position…"
+                className="w-full rounded-lg border border-line bg-input py-2 pl-10 pr-3 text-sm placeholder:text-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+          </div>
+
+          <SearchableSelect
+            label="Position"
+            options={optionsFor('position', 'positions')}
+            value={positionFilter}
+            onChange={setPositionFilter}
+          />
+          <SearchableSelect
+            label="Client"
+            options={optionsFor('client_name', 'clients')}
+            value={clientFilter}
+            onChange={setClientFilter}
+          />
+          <SearchableSelect
+            label="Location"
+            options={optionsFor('department_location', 'locations')}
+            value={departmentFilter}
+            onChange={setDepartmentFilter}
+          />
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="panel overflow-hidden">
+        {isLoading ? (
+          <div className="grid place-items-center py-20">
+            <Loader2 className="h-7 w-7 animate-spin text-primary" />
+          </div>
+        ) : loadError ? (
+          <div className="px-6 py-16 text-center">
+            <AlertTriangle className="mx-auto h-9 w-9 text-negative" />
+            <p className="mt-3 text-sm font-medium">Could not load employees</p>
+            <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+            <button
+              onClick={() => load()}
+              className="mt-4 rounded-lg border border-line px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+            >
+              Try again
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="px-6 py-16 text-center">
+            <UserX className="mx-auto h-9 w-9 text-subtle" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              {employees.length === 0
+                ? 'No employees have been added yet.'
+                : 'No employees match these filters.'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-line bg-muted/60">
                 <tr>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase">Employee ID</th>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase">Full Name</th>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase">Position</th>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase">Client</th>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase">Location</th>
-                  <th className="p-5 text-[11px] font-bold text-gray-500 uppercase text-right">Actions</th>
+                  <th className="px-5 py-3 eyebrow">Employee ID</th>
+                  <th className="px-5 py-3 eyebrow">Name</th>
+                  <th className="px-5 py-3 eyebrow">Position</th>
+                  <th className="px-5 py-3 eyebrow">Client</th>
+                  <th className="px-5 py-3 eyebrow">Location</th>
+                  <th className="px-5 py-3 eyebrow text-right">Daily rate</th>
+                  {canManage && <th className="px-5 py-3 eyebrow text-right">Actions</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y">
-                {filteredEmployees.map(emp => (
-                  <tr key={emp.id} className="hover:bg-indigo-50/30">
-                    <td className="p-5 font-mono text-xs font-bold text-gray-600">{emp.id_number}</td>
-                    <td className="p-5 font-bold text-gray-900">{emp.name}</td>
-                    <td className="p-5 text-sm text-gray-600">{emp.position}</td>
-                    <td className="p-5 text-sm text-gray-600">{emp.client_name}</td>
-                    <td className="p-5 text-sm text-gray-600">{emp.department_location}</td>
-                    <td className="p-5 text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button onClick={() => handleEdit(emp)} variant="ghost" size="sm" className="text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg"><Edit2 className="h-4 w-4" /></Button>
-                        <Button onClick={() => handleDelete(emp.id)} variant="ghost" size="sm" className="text-red-600 bg-red-50 hover:bg-red-100 rounded-lg"><Trash2 className="h-4 w-4" /></Button>
-                      </div>
+              <tbody className="divide-y divide-line">
+                {filtered.map((employee) => (
+                  <tr key={employee.id} className="transition-colors hover:bg-accent-soft/40">
+                    <td className="px-5 py-3.5 text-xs font-semibold text-muted-foreground">
+                      {employee.id_number || '—'}
                     </td>
+                    <td className="px-5 py-3.5 font-medium">{employee.name}</td>
+                    <td className="px-5 py-3.5 text-muted-foreground">{employee.position}</td>
+                    <td className="px-5 py-3.5 text-muted-foreground">
+                      {employee.client_name || '—'}
+                    </td>
+                    <td className="px-5 py-3.5 text-muted-foreground">
+                      {employee.department_location || '—'}
+                    </td>
+                    <td className="px-5 py-3.5 text-right font-medium tabular-nums">
+                      {peso(employee.rate)}
+                    </td>
+
+                    {canManage && (
+                      <td className="px-5 py-3.5">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            onClick={() => {
+                              setSelected(employee)
+                              setIsFormOpen(true)
+                            }}
+                            aria-label={`Edit ${employee.name}`}
+                            className="rounded-md bg-accent-soft p-2 text-accent-foreground transition-colors hover:bg-accent hover:text-primary-foreground"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => setPendingDelete(employee)}
+                            aria-label={`Delete ${employee.name}`}
+                            className="rounded-md bg-negative-soft p-2 text-negative transition-colors hover:bg-negative hover:text-white"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </div>
 
-      <AddEmployeeModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onRefresh={fetchEmployees} employeeData={selectedEmployee} />
+      <AddEmployeeModal
+        isOpen={isFormOpen}
+        onClose={() => setIsFormOpen(false)}
+        onSaved={(message) => {
+          setToast({ tone: 'success', message })
+          load()
+        }}
+        employeeData={selected}
+        clientOptions={clientOptions}
+        locationOptions={locationOptions}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDelete)}
+        title="Delete this employee?"
+        description={
+          pendingDelete
+            ? `${pendingDelete.name} will be removed from the workforce list. Employees with payroll history cannot be deleted — that history has to be kept.`
+            : ''
+        }
+        confirmLabel="Delete"
+        isBusy={isDeleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={handleDelete}
+      />
     </div>
-  );
+  )
 }

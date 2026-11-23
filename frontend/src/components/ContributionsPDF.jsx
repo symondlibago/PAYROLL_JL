@@ -64,11 +64,6 @@ export const generateContributionsPDF = ({
     }
   ];
 
-  let grandTotalEE = 0;
-  let grandTotalER = 0;
-  let grandTotalEC = 0;
-  let grandTotalAll = 0;
-
   // --- GENERATE TABLES ---
   categories.forEach((cat) => {
     // Filter employees with > 0 deduction for this category
@@ -111,12 +106,6 @@ export const generateContributionsPDF = ({
         row.push(total.toLocaleString(undefined, {minimumFractionDigits: 2}));
         return row;
       });
-
-      // Add Category Totals
-      grandTotalEE += catEE;
-      grandTotalER += catER;
-      grandTotalEC += catEC;
-      grandTotalAll += catTotal;
 
       const totalRow = [
         { content: `Total ${cat.title}`, colSpan: 3, styles: { fontStyle: 'bold', halign: 'right' } },
@@ -179,7 +168,10 @@ export const generateContributionsPDF = ({
   });
 
   // --- SIGNATURES ---
-  if (finalY > doc.internal.pageSize.getHeight() - 40) {
+  // The block ends at finalY + 30 (the names), and the page number sits 10mm
+  // from the bottom. 40 left the names landing exactly on the footer, so the
+  // signatures could overlap it or fall off the page.
+  if (finalY > doc.internal.pageSize.getHeight() - 55) {
     doc.addPage();
     finalY = 40;
   }

@@ -1,305 +1,498 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Loader2, DollarSign, User, MapPin, CreditCard, Phone, Building2, Hash, Users } from 'lucide-react';
-import { Button } from '@/components/ui/button.jsx';
-import { CustomDatePicker, SearchableSelect } from './CustomInputs'; 
-import { createEmployee, updateEmployee } from '../utils/auth'; 
+import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import {
+  Building2,
+  CreditCard,
+  Hash,
+  Loader2,
+  MapPin,
+  Phone,
+  User,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { api } from '@/lib/api'
+import { PAYROLL_RATES } from '@/lib/payrollRates'
+import { toDateInput } from '@/lib/format'
+import { Combobox } from './Combobox'
+import { CustomDatePicker, SearchableSelect } from './CustomInputs'
+import { ErrorSummary } from './Feedback'
 
-const SectionHeader = ({ title, icon: Icon }) => (
-    <div className="col-span-full flex items-center gap-2 pt-6 pb-2 border-b border-gray-200 mb-4">
-      <Icon className="h-4 w-4 text-indigo-700" />
-      <h3 className="text-sm font-bold text-gray-900 uppercase tracking-widest">{title}</h3>
+const BLANK_FORM = {
+  id_number: '',
+  name: '',
+  position: '',
+  age: '',
+  birthday: '',
+  phone_number: '',
+  address: '',
+  group: '',
+  date_started: '',
+  year_started: '',
+  status: 'Office',
+  rate: '',
+  monthly_rate: '',
+  sss: '',
+  philhealth: '',
+  pagibig: '',
+  tin: '',
+  client_name: '',
+  department_location: '',
+  bank_account_number: '',
+  bank_type: '',
+}
+
+/** Only these keys are ever sent — never computed fields like hourly_rate. */
+const SUBMITTABLE_FIELDS = Object.keys(BLANK_FORM)
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-line bg-input px-3 py-2.5 text-sm transition-colors ' +
+  'placeholder:text-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20'
+
+function SectionHeader({ title, icon: Icon }) {
+  return (
+    <div className="col-span-full mt-2 flex items-center gap-2 border-b border-line pb-2 first:mt-0">
+      <Icon className="h-4 w-4 text-accent" />
+      <h3 className="text-xs font-bold uppercase tracking-[0.12em]">{title}</h3>
     </div>
-  );
-  
-  const FormField = ({ label, children }) => (
+  )
+}
+
+function Field({ label, htmlFor, error, children, required }) {
+  return (
     <div className="space-y-1.5">
-      {/* Darkened label for better visibility */}
-      <label className="text-[11px] font-bold text-gray-700 uppercase tracking-widest ml-1">
+      <label htmlFor={htmlFor} className="eyebrow block">
         {label}
+        {required && <span className="ml-0.5 text-negative">*</span>}
       </label>
       {children}
+      {error && <p className="text-[11px] font-medium text-negative">{error}</p>}
     </div>
-  );
+  )
+}
 
-export const AddEmployeeModal = ({ isOpen, onClose, onRefresh, employeeData = null }) => {
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const isEditing = !!employeeData;
+/**
+ * @param {object}   props
+ * @param {string[]} props.clientOptions     Client names already in use.
+ * @param {string[]} props.locationOptions   Departments / locations already in use.
+ */
+export function AddEmployeeModal({
+  isOpen,
+  onClose,
+  onSaved,
+  employeeData = null,
+  clientOptions = [],
+  locationOptions = [],
+}) {
+  const isEditing = Boolean(employeeData)
 
-  // Preserve your exact initial state
-  const [formData, setFormData] = useState({
-    id_number: '', 
-    name: '', 
-    position: '', 
-    age: '', 
-    birthday: null,
-    phone_number: '', 
-    address: '', 
-    group: '', 
-    date_started: null,
-    year_started: '', 
-    status: 'Office', 
-    rate: '', 
-    monthly_rate: '',
-    sss: '',
-    philhealth: '', 
-    pagibig: '', 
-    tin: '', 
-    client_name: '',
-    department_location: '', 
-    bank_account_number: '', 
-    bank_type: ''
-  });
+  const [form, setForm] = useState(BLANK_FORM)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState(null)
 
-  // Load employee data into your fields when editing
   useEffect(() => {
-    if (employeeData && isOpen) {
-      setFormData({ ...employeeData });
-    } else if (!employeeData && isOpen) {
-      // Reset if adding new
-      setFormData({
-        id_number: '', name: '', position: '', age: '', birthday: null,
-        phone_number: '', address: '', group: '', date_started: null,
-        year_started: '', status: 'Office', rate: '', monthly_rate: '',
-        sss: '', philhealth: '', pagibig: '', tin: '', client_name: '',
-        department_location: '', bank_account_number: '', bank_type: ''
-      });
-    }
-  }, [employeeData, isOpen]);
+    if (!isOpen) return
 
-  const handleSubmit = async () => {
-    setIsSubmitting(true);
-    try {
-      // Logic for both Create and Update
-      const res = isEditing 
-        ? await updateEmployee(employeeData.id, formData) 
-        : await createEmployee(formData);
-      
-      if (res.ok) {
-        onRefresh();
-        onClose();
+    setError(null)
+
+    if (employeeData) {
+      // Only pull across the fields this form owns, and normalise the dates the
+      // API returns so the date inputs can read them.
+      const next = { ...BLANK_FORM }
+      for (const field of SUBMITTABLE_FIELDS) {
+        next[field] = employeeData[field] ?? ''
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsSubmitting(false);
+      next.birthday = toDateInput(employeeData.birthday)
+      next.date_started = toDateInput(employeeData.date_started)
+      setForm(next)
+    } else {
+      setForm(BLANK_FORM)
     }
-  };
+  }, [isOpen, employeeData])
 
-  if (!isOpen) return null;
+  // Lock background scrolling while the modal is open.
+  useEffect(() => {
+    if (!isOpen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [isOpen])
 
-  const hourlyRate = formData.rate ? (parseFloat(formData.rate) / 8).toFixed(2) : '0.00';
+  const update = (field, value) => setForm((previous) => ({ ...previous, [field]: value }))
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setIsSubmitting(true)
+    setError(null)
+
+    // Send null rather than '' for blanks, so nullable columns stay null.
+    const payload = Object.fromEntries(
+      SUBMITTABLE_FIELDS.map((field) => [field, form[field] === '' ? null : form[field]]),
+    )
+
+    try {
+      if (isEditing) {
+        await api.updateEmployee(employeeData.id, payload)
+      } else {
+        await api.createEmployee(payload)
+      }
+
+      onSaved?.(isEditing ? `${form.name} was updated.` : `${form.name} was added.`)
+      onClose()
+    } catch (caught) {
+      // Previously this branch did nothing at all: a rejected save looked
+      // exactly like a successful one.
+      setError(caught)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  if (!isOpen) return null
+
+  const fieldError = (field) => error?.fieldError?.(field) ?? null
+
+  const hourlyRate = form.rate
+    ? (Number.parseFloat(form.rate) / PAYROLL_RATES.HOURS_PER_DAY).toFixed(2)
+    : '0.00'
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 bg-gray-900/70 backdrop-blur-md flex items-center justify-center z-50 p-4">
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95, y: 20 }} 
-          animate={{ opacity: 1, scale: 1, y: 0 }} 
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col"
-        >
-          {/* Header */}
-          <div className="p-6 border-b flex justify-between items-center bg-[#0e1048] sticky top-0 z-10 ">
-            <div>
-            <h3 className="text-xl font-bold">{isEditing ? 'Edit Employee' : 'Add New Employee'}</h3>
-              <p className="text-sm text-white font-medium">Please fill out the details below.</p>
-            </div>
-            <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors text-white hover:text-gray-900 cursor-pointer">
-              <X className="h-6 w-6" />
-            </button>
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.18 }}
+        role="dialog"
+        aria-modal="true"
+        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+      >
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-line bg-rail px-6 py-4">
+          <div>
+            <h2 className="font-semibold text-rail-foreground">
+              {isEditing ? 'Edit employee' : 'Add employee'}
+            </h2>
+            <p className="text-xs text-rail-muted">
+              Fields marked <span className="text-negative">*</span> are required.
+            </p>
           </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md p-2 text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-          {/* Form Content */}
-          <div className="p-8 overflow-y-auto">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-4">
-              
-              {/* Personal Details Section - Employment Core removed as requested */}
-              <SectionHeader title="Personal Details" icon={User} />
-              
-              <FormField label="ID Number">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="scroll-slim min-h-0 flex-1 overflow-y-auto p-6">
+            {error && (
+              <div className="mb-5">
+                <ErrorSummary error={error} />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
+              <SectionHeader title="Personal details" icon={User} />
+
+              <Field label="ID number" htmlFor="id_number" error={fieldError('id_number')}>
                 <div className="relative">
-                  <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600" />
-                  <input 
-                    type="text" value={formData.id_number} onChange={e => setFormData({...formData, id_number: e.target.value})}
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
+                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
+                  <input
+                    id="id_number"
+                    value={form.id_number}
+                    onChange={(event) => update('id_number', event.target.value)}
                     placeholder="EMP-001"
+                    className={`${INPUT_CLASS} pl-10`}
                   />
                 </div>
-              </FormField>
+              </Field>
 
-              <FormField label="Full Name">
-                <input 
-                  type="text" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
+              <Field label="Full name" htmlFor="name" required error={fieldError('name')}>
+                <input
+                  id="name"
+                  required
+                  value={form.name}
+                  onChange={(event) => update('name', event.target.value)}
                   placeholder="Juan Dela Cruz"
+                  className={INPUT_CLASS}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Work Status">
-                <SearchableSelect 
-                  options={[{label: 'Office Based', value: 'Office'}, {label: 'Site Based', value: 'Site'}]}
-                  value={formData.status}
-                  onChange={v => setFormData({...formData, status: v})}
+              <Field label="Work status" required error={fieldError('status')}>
+                <SearchableSelect
+                  options={[
+                    { label: 'Office based', value: 'Office' },
+                    { label: 'Site based', value: 'Site' },
+                  ]}
+                  value={form.status}
+                  onChange={(value) => update('status', value)}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Position">
-                <input 
-                  type="text" value={formData.position} onChange={e => setFormData({...formData, position: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
-                  placeholder="Software Engineer"
+              <Field label="Position" htmlFor="position" required error={fieldError('position')}>
+                <input
+                  id="position"
+                  required
+                  value={form.position}
+                  onChange={(event) => update('position', event.target.value)}
+                  placeholder="Accountant"
+                  className={INPUT_CLASS}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Group / Team">
+              <Field label="Group / team" htmlFor="group" error={fieldError('group')}>
                 <div className="relative">
-                  <Users className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600" />
-                  <input 
-                    type="text" value={formData.group} onChange={e => setFormData({...formData, group: e.target.value})}
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
-                    placeholder="Team Alpha"
+                  <Users className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
+                  <input
+                    id="group"
+                    value={form.group}
+                    onChange={(event) => update('group', event.target.value)}
+                    placeholder="Group A"
+                    className={`${INPUT_CLASS} pl-10`}
                   />
                 </div>
-              </FormField>
+              </Field>
 
-              <FormField label="Birthday">
-                <CustomDatePicker value={formData.birthday} onChange={v => setFormData({...formData, birthday: v})} />
-              </FormField>
-
-              <FormField label="Age">
-                <input 
-                  type="number" value={formData.age} onChange={e => setFormData({...formData, age: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
+              <Field label="Birthday" error={fieldError('birthday')}>
+                <CustomDatePicker
+                  value={form.birthday}
+                  onChange={(value) => update('birthday', value)}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Phone Number">
-                <div className="relative group">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600" />
-                  <input 
-                    type="text" value={formData.phone_number} onChange={e => setFormData({...formData, phone_number: e.target.value})}
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium"
+              <Field label="Age" htmlFor="age" error={fieldError('age')}>
+                <input
+                  id="age"
+                  type="number"
+                  min="15"
+                  max="100"
+                  value={form.age}
+                  onChange={(event) => update('age', event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </Field>
+
+              <Field label="Phone number" htmlFor="phone_number" error={fieldError('phone_number')}>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
+                  <input
+                    id="phone_number"
+                    value={form.phone_number}
+                    onChange={(event) => update('phone_number', event.target.value)}
                     placeholder="09XXXXXXXXX"
+                    className={`${INPUT_CLASS} pl-10`}
                   />
                 </div>
-              </FormField>
+              </Field>
 
-              <FormField label="Date Started">
-                <CustomDatePicker value={formData.date_started} onChange={v => setFormData({...formData, date_started: v})} />
-              </FormField>
+              <Field label="Date started" error={fieldError('date_started')}>
+                <CustomDatePicker
+                  value={form.date_started}
+                  onChange={(value) => update('date_started', value)}
+                />
+              </Field>
 
               <div className="col-span-full">
-                <FormField label="Residential Residence">
+                <Field label="Address" htmlFor="address" error={fieldError('address')}>
                   <div className="relative">
-                    <MapPin className="absolute left-3 top-3 h-4 w-4 text-gray-600" />
-                    <textarea 
-                      value={formData.address} onChange={e => setFormData({...formData, address: e.target.value})}
-                      className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none text-sm text-gray-900 font-medium min-h-[60px]"
-                      placeholder="Street, City, Province..."
+                    <MapPin className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-subtle" />
+                    <textarea
+                      id="address"
+                      rows={2}
+                      value={form.address}
+                      onChange={(event) => update('address', event.target.value)}
+                      placeholder="Street, city, province…"
+                      className={`${INPUT_CLASS} pl-10`}
                     />
                   </div>
-                </FormField>
+                </Field>
               </div>
 
-              {/* Project Assignment Section */}
-              <SectionHeader title="Project Assignment" icon={Building2} />
+              <SectionHeader title="Project assignment" icon={Building2} />
 
-              <FormField label="Client Name">
-                <input 
-                  type="text" value={formData.client_name} onChange={e => setFormData({...formData, client_name: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 text-sm text-gray-900 font-medium"
+              {/* Both suggest values already used by other employees — type to
+                  filter, Enter to accept — but a brand new client or location
+                  is still saved exactly as typed. */}
+              <Field
+                label="Client name"
+                htmlFor="client_name"
+                hint="Type to search existing clients, or enter a new one."
+                error={fieldError('client_name')}
+              >
+                <Combobox
+                  id="client_name"
+                  value={form.client_name}
+                  onChange={(next) => update('client_name', next)}
+                  options={clientOptions}
+                  placeholder="e.g. Pizza Hut"
+                  inputClassName={`${INPUT_CLASS} pr-9`}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Department / Location">
-                <input 
-                  type="text" value={formData.department_location} onChange={e => setFormData({...formData, department_location: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 text-sm text-gray-900 font-medium"
+              <Field
+                label="Department / location"
+                htmlFor="department_location"
+                hint="Type to search existing locations, or enter a new one."
+                error={fieldError('department_location')}
+              >
+                <Combobox
+                  id="department_location"
+                  value={form.department_location}
+                  onChange={(next) => update('department_location', next)}
+                  options={locationOptions}
+                  placeholder="e.g. Operations"
+                  inputClassName={`${INPUT_CLASS} pr-9`}
                 />
-              </FormField>
+              </Field>
 
-              {/* Payroll Section */}
-              <SectionHeader title="Payroll & Government" icon={DollarSign} />
+              <SectionHeader title="Pay & government IDs" icon={Wallet} />
 
-              <FormField label="Daily Rate (₱)">
+              <Field label="Daily rate (₱)" htmlFor="rate" required error={fieldError('rate')}>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-700 text-sm font-bold">₱</span>
-                  <input 
-                    type="number" value={formData.rate} onChange={e => setFormData({...formData, rate: e.target.value})}
-                    className="w-full pl-8 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm font-bold text-gray-900"
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                    ₱
+                  </span>
+                  <input
+                    id="rate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={form.rate}
+                    onChange={(event) => update('rate', event.target.value)}
                     placeholder="0.00"
+                    className={`${INPUT_CLASS} pl-8 font-semibold`}
                   />
                 </div>
-              </FormField>
+              </Field>
 
-              <FormField label="Hourly Rate (Read Only)">
-        <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">₱</span>
-          <input 
-            type="text" 
-            value={hourlyRate} 
-            readOnly 
-            disabled
-            className="w-full pl-8 pr-4 py-2.5 bg-gray-100 border border-gray-300 rounded-xl text-sm text-gray-500 font-bold cursor-not-allowed"
-          />
-        </div>
-      </FormField>
-
-      <FormField label="Monthly Rate (₱)">
+              <Field label={`Hourly rate (rate ÷ ${PAYROLL_RATES.HOURS_PER_DAY})`}>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-700 text-sm font-bold">₱</span>
-                  <input 
-                    type="number" value={formData.monthly_rate} onChange={e => setFormData({...formData, monthly_rate: e.target.value})}
-                    className="w-full pl-8 pr-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm font-bold text-gray-900"
-                    placeholder="0.00"
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-subtle">
+                    ₱
+                  </span>
+                  <input
+                    readOnly
+                    disabled
+                    value={hourlyRate}
+                    title="Calculated from the daily rate by the server"
+                    className="w-full cursor-not-allowed rounded-lg border border-line bg-muted py-2.5 pl-8 pr-3 text-sm font-semibold text-muted-foreground"
                   />
                 </div>
-              </FormField>
+              </Field>
 
-              <FormField label="SSS No."><input type="text" value={formData.sss} onChange={e => setFormData({...formData, sss: e.target.value})} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl text-sm text-gray-900 font-medium" /></FormField>
-              <FormField label="PhilHealth"><input type="text" value={formData.philhealth} onChange={e => setFormData({...formData, philhealth: e.target.value})} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl text-sm text-gray-900 font-medium" /></FormField>
-              <FormField label="Pag-IBIG"><input type="text" value={formData.pagibig} onChange={e => setFormData({...formData, pagibig: e.target.value})} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl text-sm text-gray-900 font-medium" /></FormField>
-              <FormField label="TIN"><input type="text" value={formData.tin} onChange={e => setFormData({...formData, tin: e.target.value})} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl text-sm text-gray-900 font-medium" /></FormField>
+              <Field label="Monthly rate (₱)" htmlFor="monthly_rate" error={fieldError('monthly_rate')}>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                    ₱
+                  </span>
+                  <input
+                    id="monthly_rate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={form.monthly_rate}
+                    onChange={(event) => update('monthly_rate', event.target.value)}
+                    placeholder="0.00"
+                    className={`${INPUT_CLASS} pl-8 font-semibold`}
+                  />
+                </div>
+              </Field>
 
-              {/* Banking Section */}
-              <SectionHeader title="Banking Details" icon={CreditCard} />
-
-              <FormField label="Bank Type">
-                {/* Now using SearchableSelect for consistent UI with Work Status */}
-                <SearchableSelect 
-                  options={[{label: 'AUB', value: 'AUB'}, {label: 'EAST WEST', value: 'EAST WEST'}]}
-                  value={formData.bank_type}
-                  onChange={v => setFormData({...formData, bank_type: v})}
+              <Field label="SSS no." htmlFor="sss" error={fieldError('sss')}>
+                <input
+                  id="sss"
+                  value={form.sss}
+                  onChange={(event) => update('sss', event.target.value)}
+                  className={INPUT_CLASS}
                 />
-              </FormField>
+              </Field>
 
-              <FormField label="Bank Account Number">
-                <input 
-                  type="text" value={formData.bank_account_number} onChange={e => setFormData({...formData, bank_account_number: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-400 rounded-xl text-sm text-gray-900 font-medium"
+              <Field label="PhilHealth no." htmlFor="philhealth" error={fieldError('philhealth')}>
+                <input
+                  id="philhealth"
+                  value={form.philhealth}
+                  onChange={(event) => update('philhealth', event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </Field>
+
+              <Field label="Pag-IBIG no." htmlFor="pagibig" error={fieldError('pagibig')}>
+                <input
+                  id="pagibig"
+                  value={form.pagibig}
+                  onChange={(event) => update('pagibig', event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </Field>
+
+              <Field label="TIN" htmlFor="tin" error={fieldError('tin')}>
+                <input
+                  id="tin"
+                  value={form.tin}
+                  onChange={(event) => update('tin', event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </Field>
+
+              <SectionHeader title="Banking" icon={CreditCard} />
+
+              <Field label="Bank" error={fieldError('bank_type')}>
+                <SearchableSelect
+                  options={[
+                    { label: 'AUB', value: 'AUB' },
+                    { label: 'EAST WEST', value: 'EAST WEST' },
+                    { label: 'Cash', value: 'Cash' },
+                    { label: 'Palawan', value: 'Palawan' },
+                  ]}
+                  value={form.bank_type}
+                  onChange={(value) => update('bank_type', value)}
+                  placeholder="Select bank…"
+                />
+              </Field>
+
+              <Field
+                label="Bank account number"
+                htmlFor="bank_account_number"
+                error={fieldError('bank_account_number')}
+              >
+                <input
+                  id="bank_account_number"
+                  value={form.bank_account_number}
+                  onChange={(event) => update('bank_account_number', event.target.value)}
                   placeholder="0000-0000-0000"
+                  className={INPUT_CLASS}
                 />
-              </FormField>
-
+              </Field>
             </div>
           </div>
 
-          {/* Footer Actions */}
-          <div className="p-6 border-t bg-gray-50 flex gap-4 sticky bottom-0">
-            <Button variant="outline" className="flex-1 rounded-xl py-6 border-red-700 font-bold uppercase tracking-wider text-red-700 hover:bg-red-700 hover:text-white cursor-pointer" onClick={onClose}>
-              Discard
-            </Button>
-            <Button 
-              className="flex-1 rounded-xl py-6 bg-[#0e1048] hover:bg-[#0e1048] shadow-lg shadow-indigo-100 font-bold uppercase tracking-wider text-white cursor-pointer" 
-              onClick={handleSubmit} 
-              disabled={isSubmitting || !formData.name || !formData.rate}
+          {/* Footer */}
+          <div className="flex shrink-0 gap-3 border-t border-line bg-muted/50 p-5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="flex-1 rounded-lg border border-line bg-card px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60"
             >
-              {isSubmitting ? <Loader2 className="animate-spin mr-2" /> : 'Save Employee Profile'}
-            </Button>
+              Discard
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !form.name || !form.position || !form.rate}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isEditing ? 'Save changes' : 'Add employee'}
+            </button>
           </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
-  );
-};
+        </form>
+      </motion.div>
+    </div>
+  )
+}

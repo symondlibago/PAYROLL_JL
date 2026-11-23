@@ -1,0 +1,8 @@
+# Database dumps written by start-payroll.bat.
+#
+# These must never be committed: a dump of the payroll database contains every
+# employee's details, their email addresses and the bcrypt password hashes of
+# everyone who can sign in. Git keeps history forever, so a single `git add .`
+# would put all of that in the repository permanently, even if the file were
+# deleted in a later commit.
+/backups/

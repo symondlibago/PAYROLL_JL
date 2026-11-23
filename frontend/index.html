@@ -2,9 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="ba-logo.jpg" />
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Served from public/, so it resolves in dev and in a production build.
+         The previous favicon pointed at a file that was not in public/ and 404'd. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="description" content="Payroll processing and reporting for Job Link Provider." />
+
+    <!-- Internal tool: keep it out of search indexes. -->
+    <meta name="robots" content="noindex, nofollow" />
+
     <title>Payroll System</title>
   </head>
   <body>

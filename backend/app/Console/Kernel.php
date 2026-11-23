@@ -9,10 +9,17 @@ class Kernel extends ConsoleKernel
 {
     /**
      * Define the application's command schedule.
+     *
+     * Requires a cron entry on the server:
+     *   * * * * * cd /path/to/backend && php artisan schedule:run >> /dev/null 2>&1
      */
     protected function schedule(Schedule $schedule): void
     {
-        // $schedule->command('inspire')->hourly();
+        // Sanctum marks tokens expired by date but leaves the rows in place.
+        // Clear out anything that has been expired for a day.
+        $schedule->command('sanctum:prune-expired --hours=24')
+            ->daily()
+            ->description('Delete expired API tokens');
     }
 
     /**

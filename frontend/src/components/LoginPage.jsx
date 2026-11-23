@@ -1,68 +1,115 @@
-import { useState } from 'react'
-import { motion } from 'framer-motion'
-import { Eye, EyeOff, Lock, User, ArrowRight } from 'lucide-react'
-import { Button } from '@/components/ui/button.jsx'
-import { Input } from '@/components/ui/input.jsx'
-import logo from '../assets/ba-logo.jpg'
-import API_BASE_URL from './Config'
+import { useState } from "react";
+import { motion } from "framer-motion";
+import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck, User } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "@/lib/auth";
 
-const LoginPage = ({ onLogin }) => {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState('')
+export default function LoginPage() {
+  const { signIn, verifyPin } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  const handleLogin = async (e) => {
-    e.preventDefault()
-    setIsLoading(true)
-    setError('')
-    
+  // Either an email address or a username — the API accepts both.
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // Second step, for accounts with a PIN set. Until this clears there is no
+  // token — the password alone does not sign you in.
+  const [pinToken, setPinToken] = useState(null);
+  const [pin, setPin] = useState("");
+
+  // Where the user was headed before being bounced to the login screen.
+  const destination = location.state?.from ?? "/";
+
+  const describe = (caught, fallback) => {
+    if (caught.status === 429)
+      return "Too many attempts. Please wait a minute and try again.";
+    if (caught.status === 0)
+      return "Network error. Please check if the backend server is running.";
+    return caught.message || fallback;
+  };
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setIsLoading(true);
+    setError("");
+
     try {
-      const response = await fetch(`${API_BASE_URL}/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({
-          email: email,
-          password: password,
-        }),
-      })
+      const result = await signIn(identifier, password);
 
-      const data = await response.json()
-
-      if (data.success) {
-        localStorage.setItem('auth_token', data.token)
-        localStorage.setItem('user', JSON.stringify(data.user))
-        onLogin(data.user)
-      } else {
-        setError(data.message || 'Login failed')
+      if (result.requiresPin) {
+        setPinToken(result.pinToken);
+        setPin("");
+        return;
       }
-    } catch (error) {
-      console.error('Login error:', error)
-      setError('Network error. Please check if the backend server is running.')
+
+      // Navigate explicitly, so signing in always lands on a real screen.
+      navigate(destination, { replace: true });
+    } catch (caught) {
+      setError(describe(caught, "Login failed"));
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
+
+  const handlePin = async (event) => {
+    event.preventDefault();
+    setIsLoading(true);
+    setError("");
+
+    try {
+      await verifyPin(pinToken, pin);
+      navigate(destination, { replace: true });
+    } catch (caught) {
+      // 410 means the challenge is gone — expired, used, or too many wrong
+      // tries. The password step has to be done again.
+      if (caught.status === 410 || caught.status === 429) {
+        setPinToken(null);
+        setPassword("");
+        setPin("");
+        setError(
+          caught.message ||
+            "That sign-in attempt expired. Please enter your password again.",
+        );
+      } else {
+        setPin("");
+        setError(describe(caught, "Incorrect PIN"));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const cancelPin = () => {
+    setPinToken(null);
+    setPin("");
+    setPassword("");
+    setError("");
+  };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gray-50/50 relative overflow-hidden font-mono">
-      
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-gray-50/50 font-mono">
       {/* --- Ambient Background Effects --- */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -inset-10 opacity-40">
-          <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-900/10 rounded-full mix-blend-multiply filter blur-3xl animate-pulse"></div>
-          <div className="absolute top-1/3 right-1/4 w-96 h-96 bg-indigo-900/10 rounded-full mix-blend-multiply filter blur-3xl animate-pulse" style={{ animationDelay: '2s' }}></div>
-          <div className="absolute bottom-1/4 left-1/2 w-96 h-96 bg-blue-800/10 rounded-full mix-blend-multiply filter blur-3xl animate-pulse" style={{ animationDelay: '4s' }}></div>
+          <div className="absolute left-1/4 top-1/4 h-96 w-96 animate-pulse rounded-full bg-indigo-900/10 mix-blend-multiply blur-3xl" />
+          <div
+            className="absolute right-1/4 top-1/3 h-96 w-96 animate-pulse rounded-full bg-indigo-700/10 mix-blend-multiply blur-3xl"
+            style={{ animationDelay: "2s" }}
+          />
+          <div
+            className="absolute bottom-1/4 left-1/2 h-96 w-96 animate-pulse rounded-full bg-slate-800/10 mix-blend-multiply blur-3xl"
+            style={{ animationDelay: "4s" }}
+          />
         </div>
-        
-        {/* Floating Particles */}
-        <div className="floating-element absolute top-10 left-10 w-4 h-4 bg-blue-900/10 rounded-full"></div>
-        <div className="floating-element absolute bottom-20 right-20 w-6 h-6 bg-indigo-900/10 rounded-full"></div>
-        <div className="floating-element absolute top-1/2 right-10 w-3 h-3 bg-blue-800/10 rounded-full"></div>
+
+        {/* Floating particles */}
+        <div className="floating-element absolute left-10 top-10 h-4 w-4 rounded-full bg-indigo-900/10" />
+        <div className="floating-element absolute bottom-20 right-20 h-6 w-6 rounded-full bg-indigo-700/10" />
+        <div className="floating-element absolute right-10 top-1/2 h-3 w-3 rounded-full bg-slate-800/10" />
       </div>
 
       {/* --- Centered Login Card --- */}
@@ -72,134 +119,218 @@ const LoginPage = ({ onLogin }) => {
         transition={{ duration: 0.8 }}
         className="relative z-10 w-full max-w-md px-4"
       >
-        <div className="snake-border-card bg-white/80 backdrop-blur-xl shadow-2xl rounded-3xl">
-          {/* Snake line elements for animated border */}
-          <div className="snake-line"></div>
-          <div className="snake-line"></div>
-          <div className="snake-line"></div>
-          <div className="snake-line"></div>
-          
-          {/* Motion Lines inside the card */}
+        <div className="snake-border-card rounded-3xl bg-white/80 shadow-2xl backdrop-blur-xl">
+          {/* Snake line elements for the animated border */}
+          <div className="snake-line" />
+          <div className="snake-line" />
+          <div className="snake-line" />
+          <div className="snake-line" />
+
+          {/* Motion lines inside the card */}
           <div className="motion-lines opacity-50">
-            <div className="motion-line"></div>
-            <div className="motion-line"></div>
-            <div className="motion-line"></div>
+            <div className="motion-line" />
+            <div className="motion-line" />
+            <div className="motion-line" />
           </div>
-          
+
           <div className="enhanced-card-content p-8 md:p-10">
-            {/* Logo Section */}
+            {/* Logo */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.2, duration: 0.5 }}
-              className="text-center mb-8"
+              className="mb-8 text-center"
             >
-              <div className="mb-6 relative inline-block">
-                <div className="absolute inset-0 bg-blue-500/20 rounded-full blur-xl transform scale-110"></div>
+              <div className="relative mb-6 inline-block">
+                <div className="absolute inset-0 scale-110 transform rounded-full bg-primary/20 blur-xl" />
+                <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-primary text-lg font-bold text-primary-foreground shadow-lg shadow-primary/30">
+                  JL
+                </span>
               </div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-2 tracking-tight">
+              <h1 className="mb-2 text-2xl font-bold tracking-tight text-gray-900">
                 Payroll System
               </h1>
-              <p className="text-gray-500 text-sm">
-                Job Link Provider
-              </p>
+              <p className="text-sm text-gray-500">Job Link Provider</p>
             </motion.div>
 
-            {/* Error Message */}
+            {/* Error */}
             {error && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mb-6 p-4 bg-red-50 border border-red-100 rounded-xl flex items-center gap-3"
+                role="alert"
+                className="mb-6 flex items-center gap-3 rounded-xl border border-red-100 bg-red-50 p-4"
               >
-                <div className="w-2 h-2 bg-red-500 rounded-full"></div>
-                <p className="text-red-600 text-sm font-medium">{error}</p>
+                <div className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
+                <p className="text-sm font-medium text-red-600">{error}</p>
               </motion.div>
             )}
 
-            {/* Login Form */}
-            <motion.form
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4, duration: 0.5 }}
-              onSubmit={handleLogin}
-              className="space-y-6"
-            >
-              {/* Email Field */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">
-                  Email Address
-                </label>
-                <div className="relative group">
-                  <User className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 z-10 text-gray-400 group-focus-within:text-blue-600 transition-colors" />
-                  <Input
-                    type="email"
-                    placeholder="name@company.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="enhanced-input pl-12 h-12 bg-gray-50/50 border-gray-200 text-gray-900 placeholder-gray-400 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-xl transition-all duration-300"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Password Field */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">
-                  Password
-                </label>
-                <div className="relative group">
-                  <Lock className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 z-10 text-gray-400 group-focus-within:text-blue-600 transition-colors" />
-                  <Input
-                    type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="enhanced-input pl-12 pr-12 h-12 bg-gray-50/50 border-gray-200 text-gray-900 placeholder-gray-400 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-xl transition-all duration-300"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-blue-600 transition-colors z-10"
-                  >
-                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Options */}
-              <div className="flex items-center justify-between pt-2">
-                <label className="flex items-center space-x-2 text-sm text-gray-500 hover:text-gray-700 cursor-pointer group">
-                  <div className="relative flex items-center">
-                    <input type="checkbox" className="peer h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500/20" />
-                  </div>
-                  <span className="group-hover:text-gray-700 transition-colors">Remember me</span>
-                </label>
-                <a href="#" className="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline transition-all">
-                  Forgot password?
-                </a>
-              </div>
-
-              {/* Login Button */}
-              <Button
-                type="submit"
-                disabled={isLoading}
-                className="enhanced-button w-full h-12 bg-gradient-to-r from-blue-900 to-blue-800 hover:from-blue-800 hover:to-blue-700 text-white font-bold rounded-xl shadow-lg shadow-blue-900/20 hover:shadow-blue-900/30 hover:-translate-y-0.5 transition-all duration-300"
+            {/* --- Step 2: PIN --------------------------------------- */}
+            {pinToken ? (
+              <motion.form
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.3 }}
+                onSubmit={handlePin}
+                className="space-y-6"
               >
-                {isLoading ? (
-                  <div className="flex items-center justify-center space-x-2">
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                    <span>Signing in...</span>
+                <div className="text-center">
+                  <span className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-accent-soft">
+                    <ShieldCheck className="h-5 w-5 text-accent-foreground" />
+                  </span>
+                  <p className="text-sm font-semibold text-gray-900">
+                    Enter your PIN
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Your account is protected with a 6-digit PIN.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="pin"
+                    className="ml-1 text-xs font-bold uppercase tracking-wider text-gray-500"
+                  >
+                    6-digit PIN
+                  </label>
+                  <input
+                    id="pin"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    required
+                    maxLength={6}
+                    value={pin}
+                    onChange={(event) =>
+                      setPin(event.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    placeholder="••••••"
+                    className="enhanced-input h-14 w-full rounded-xl text-center text-2xl tracking-[0.6em] text-gray-900 placeholder-gray-300"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading || pin.length !== 6}
+                  className="enhanced-button h-12 w-full rounded-xl font-bold text-white disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {isLoading ? (
+                    <span className="flex items-center justify-center space-x-2">
+                      <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                      <span>Verifying...</span>
+                    </span>
+                  ) : (
+                    <span className="flex items-center justify-center space-x-2">
+                      <span>Unlock</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={cancelPin}
+                  className="w-full text-center text-sm font-medium text-gray-500 transition-colors hover:text-gray-800"
+                >
+                  Use a different account
+                </button>
+              </motion.form>
+            ) : (
+              /* --- Step 1: password ---------------------------------- */
+              <motion.form
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4, duration: 0.5 }}
+                onSubmit={handleLogin}
+                className="space-y-6"
+              >
+                <div className="space-y-2">
+                  <label
+                    htmlFor="identifier"
+                    className="ml-1 text-xs font-bold uppercase tracking-wider text-gray-500"
+                  >
+                    Email or username
+                  </label>
+                  <div className="group relative">
+                    <User className="absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 transform text-gray-400 transition-colors group-focus-within:text-primary" />
+                    <input
+                      id="identifier"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={identifier}
+                      onChange={(event) => setIdentifier(event.target.value)}
+                      placeholder="name@company.com or username"
+                      className="enhanced-input h-12 w-full rounded-xl pl-12 pr-4 text-gray-900 placeholder-gray-400"
+                    />
                   </div>
-                ) : (
-                  <div className="flex items-center justify-center space-x-2">
-                    <span>Sign In</span>
-                    <ArrowRight className="h-4 w-4" />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between">
+                    <label
+                      htmlFor="password"
+                      className="ml-1 text-xs font-bold uppercase tracking-wider text-gray-500"
+                    >
+                      Password
+                    </label>
+                    <Link
+                      to="/forgot-password"
+                      className="text-xs font-medium text-accent transition-opacity hover:opacity-80"
+                    >
+                      Forgot password?
+                    </Link>
                   </div>
-                )}
-              </Button>
-            </motion.form>
+                  <div className="group relative">
+                    <Lock className="absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 transform text-gray-400 transition-colors group-focus-within:text-primary" />
+                    <input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="••••••••"
+                      className="enhanced-input h-12 w-full rounded-xl pl-12 pr-12 text-gray-900 placeholder-gray-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((previous) => !previous)}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      className="absolute right-4 top-1/2 z-10 -translate-y-1/2 transform text-gray-400 transition-colors hover:text-primary"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-5 w-5" />
+                      ) : (
+                        <Eye className="h-5 w-5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="enhanced-button h-12 w-full rounded-xl font-bold text-white disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {isLoading ? (
+                    <span className="flex items-center justify-center space-x-2">
+                      <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                      <span>Signing in...</span>
+                    </span>
+                  ) : (
+                    <span className="flex items-center justify-center space-x-2">
+                      <span>Sign In</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </span>
+                  )}
+                </button>
+              </motion.form>
+            )}
 
             {/* Footer */}
             <motion.div
@@ -209,14 +340,13 @@ const LoginPage = ({ onLogin }) => {
               className="mt-8 text-center"
             >
               <p className="text-xs text-gray-400">
-                © 2025 Payroll System. All rights reserved.
+                © {new Date().getFullYear()} Payroll System. All rights
+                reserved.
               </p>
             </motion.div>
           </div>
         </div>
       </motion.div>
     </div>
-  )
+  );
 }
-
-export default LoginPage
