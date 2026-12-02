@@ -35,7 +35,7 @@ export function ExportPayrollModal({ isOpen, onClose, onGenerate, count }) {
         transition={{ duration: 0.18 }}
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+        className="form-solid w-full max-w-md overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
       >
         <div className="flex items-center justify-between bg-rail px-5 py-4">
           <div>

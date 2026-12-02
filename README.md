@@ -435,10 +435,11 @@ that file and fails the build if the two ever disagree.
 
 ## Starting it each day
 
-Double-click **`start-payroll.bat`** in the project root. It checks PHP, pnpm
-and `backend/.env` are present, warns if MySQL is not running, prints the
-address to give the rest of the office, and then runs both servers **in that
-one window** — the API on port 8000 and the web app on port 5173.
+Double-click **`start-payroll.bat`** in the project root. No XAMPP Control
+Panel. It starts MySQL and Apache if they are not already up, backs up the
+payroll database into `backups/`, prints the address to give the rest of the
+office, and runs both servers **in that one window** — the API on port 8000 and
+the web app on port 5173.
 
 Output is labelled `[api]` and `[web]` so both logs are readable side by side.
 **Ctrl+C stops both.** That matters: launching them as two separate background
@@ -448,9 +449,41 @@ the window closed, which then blocks the next start.
 Under the hood it is `pnpm run start` in `frontend/`, so the same thing works
 from a terminal if you prefer.
 
-Start **MySQL** in the XAMPP Control Panel first. **Apache is not needed**:
-`php artisan serve` is the web server here, so starting Apache as well just
-uses memory.
+Apache is not required — `php artisan serve` is the web server here. It is
+started only because phpMyAdmin is useful to have. Set `START_APACHE=0` at the
+top of the script to skip it and save roughly 80 MB.
+
+### Why MySQL is a Windows service
+
+The XAMPP MySQL and Apache are registered as services by
+**`install-services.bat`**, run once as administrator.
+
+Launched from the Control Panel, `mysqld.exe` is an ordinary program, and
+Windows kills ordinary programs at shutdown rather than asking them to close.
+InnoDB then replays its redo log on the next start — the
+`InnoDB: Starting crash recovery` that fills `mysql_error.log` — and the day a
+replay does not come out clean is the day the data folder has to be rebuilt by
+hand. A service is asked to stop and is given time to flush.
+
+The script touches no database, config file, port or password, and never
+creates `C:\Windows\my.ini` (XAMPP's own installer does, and that file is
+global to the machine). `uninstall-services.bat` reverses all of it.
+
+**This MySQL is usually shared with other projects**, so nothing in
+`start-payroll.bat` ever stops it — only starts it. Closing the window cannot
+take another system's database down.
+
+### Backups
+
+Every run of `start-payroll.bat` dumps the payroll database to `backups/`,
+keeping the newest 10. They are ordinary `mysqldump` files: importable through
+phpMyAdmin like any export, or restorable with **`restore-database.bat`**,
+which lists what is available, shows which database the chosen file writes to,
+and takes a safety copy of the current data before overwriting it.
+
+`backups/` is git-ignored — a dump contains every employee record and the
+password hash of everyone who can sign in. Copy it to a USB stick or cloud
+drive periodically, since it otherwise lives on the same disk as the database.
 
 ### The address is worked out automatically
 
@@ -468,15 +501,17 @@ this is ever put behind a real domain.
 
 ### Setting up a new PC
 
-1. Install **Node.js** (then `npm install -g pnpm`), **Composer**, and copy the
-   **XAMPP** folder across.
-2. Add `C:\xampp\php` to the Windows PATH so `php` works in any terminal.
-3. Copy the project folder over.
-4. Create the database in phpMyAdmin, copy `backend/.env` across and check
-   `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`.
-5. `cd backend && composer install && php artisan migrate`
-6. Double-click `start-payroll.bat` — it installs the frontend packages on
-   first run.
+Full walkthrough in **[SETUP_GUIDE.md](SETUP_GUIDE.md)**. The three things that
+trip people up:
+
+- **Add `C:\xampp\php` to the Windows PATH.** XAMPP does not do it, and nothing
+  works without it. Open a *new* terminal afterwards — PATH changes don't reach
+  terminals that are already running.
+- **Install XAMPP before Composer**, because Composer's installer asks where
+  PHP is.
+- **Allow the Windows Firewall prompt for both `php.exe` and `node.exe`, on
+  both Private *and* Public networks.** Dismiss it and other computers cannot
+  connect.
 
 Other computers need nothing installed. They open the address in a browser.
 

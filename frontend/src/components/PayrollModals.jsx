@@ -323,7 +323,7 @@ export function ProcessPayrollModal({
         transition={{ duration: 0.18 }}
         role="dialog"
         aria-modal="true"
-        className="flex h-[92vh] w-full max-w-[1200px] flex-col overflow-hidden rounded-2xl border border-line bg-background shadow-2xl"
+        className="form-solid flex h-[92vh] w-full max-w-[1200px] flex-col overflow-hidden rounded-2xl border border-line bg-background shadow-2xl"
       >
         {/* Header */}
         <div className="shrink-0 border-b border-line bg-rail">
@@ -903,7 +903,7 @@ export function ViewPayrollModal({ isOpen, onClose, payroll }) {
         transition={{ duration: 0.18 }}
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+        className="form-solid flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
       >
         <div className="shrink-0 bg-rail p-6 text-rail-foreground">
           <div className="flex items-start justify-between gap-4">

@@ -167,7 +167,7 @@ export function AddEmployeeModal({
         transition={{ duration: 0.18 }}
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+        className="form-solid flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-line bg-rail px-6 py-4">

@@ -155,7 +155,7 @@ function UserFormModal({ mode, user, meta, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-2xl">
+      <div className="form-solid flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-2xl">
         {/* ---- Header -------------------------------------------------- */}
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div>

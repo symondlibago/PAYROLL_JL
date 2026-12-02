@@ -17,7 +17,7 @@ export const generatePayrollExcel = ({
   // 2. Initialize Totals
   let tBasic = 0, tOtAmt = 0, tNdAmt = 0;
   let tEcola = 0, tAdj1 = 0, tAdj2 = 0;
-  let tGross = 0, tSss = 0, tPagibig = 0, tPhil = 0, tLoans = 0, tNet = 0;
+  let tGross = 0, tSss = 0, tPagibig = 0, tPhil = 0, tLoans = 0, tGbond = 0, tNet = 0;
 
   // 3. Prepare Data Rows
   const dataRows = payrolls.map(p => {
@@ -39,6 +39,7 @@ export const generatePayrollExcel = ({
     const sss = parseFloat(p.sss_deduction || 0);
     const pagibig = parseFloat(p.pagibig_deduction || 0);
     const phil = parseFloat(p.philhealth_deduction || 0);
+    const gbond = parseFloat(p.gbond_deduction || 0);
     const net = parseFloat(p.net_pay || 0);
 
     // Accumulate Totals
@@ -53,6 +54,7 @@ export const generatePayrollExcel = ({
     tPagibig += pagibig;
     tPhil += phil;
     tLoans += loans;
+    tGbond += gbond;
     tNet += net;
 
     // OT/ND Hours
@@ -99,6 +101,7 @@ export const generatePayrollExcel = ({
       phil,                 // Philhealth
       0.00,                 // Tax
       loans,                // Loans
+      gbond,                // G-Bond
       net                   // Net Pay
     ];
   });
@@ -120,7 +123,7 @@ export const generatePayrollExcel = ({
       "N. Diff", "", 
       "Add'l Earnings", "", "",
       "Gross Pay", 
-      "Deductions", "", "", "", "", 
+      "Deductions", "", "", "", "", "",
       "Net Pay"
     ],
     // Header Row 2 (Sub-headers)
@@ -131,7 +134,7 @@ export const generatePayrollExcel = ({
       "Hours", "Amount",
       "ECOLA", "Adj 1", "Adj 2",
       "", // Gross
-      "SSS", "Pag-IBIG", "PhilHealth", "Tax", "Loans",
+      "SSS", "Pag-IBIG", "PhilHealth", "Tax", "Loans", "G-Bond",
       "" // Net
     ],
     // Data Rows
@@ -144,7 +147,7 @@ export const generatePayrollExcel = ({
       "", tNdAmt,
       tEcola, tAdj1, tAdj2,
       tGross,
-      tSss, tPagibig, tPhil, 0.00, tLoans,
+      tSss, tPagibig, tPhil, 0.00, tLoans, tGbond,
       tNet
     ]
   ];
@@ -165,8 +168,8 @@ export const generatePayrollExcel = ({
     { s: {r:7, c:8}, e: {r:7, c:9} }, // N. Diff
     { s: {r:7, c:10}, e: {r:7, c:12} }, // Add'l Earnings
     { s: {r:7, c:13}, e: {r:8, c:13} }, // Gross Pay (Vertical)
-    { s: {r:7, c:14}, e: {r:7, c:18} }, // Deductions
-    { s: {r:7, c:19}, e: {r:8, c:19} }, // Net Pay (Vertical)
+    { s: {r:7, c:14}, e: {r:7, c:19} }, // Deductions (SSS..G-Bond)
+    { s: {r:7, c:20}, e: {r:8, c:20} }, // Net Pay (Vertical)
   ];
 
   // 7. Column Widths
@@ -177,7 +180,7 @@ export const generatePayrollExcel = ({
     { wch: 8 }, { wch: 10 }, // ND
     { wch: 10 }, { wch: 10 }, { wch: 10 }, // Earnings
     { wch: 12 }, // Gross
-    { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, // Ded
+    { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, // Ded
     { wch: 12 } // Net
   ];
 

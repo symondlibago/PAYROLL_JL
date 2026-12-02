@@ -44,6 +44,7 @@ export const generatePayrollPDF = ({
   let totalPagibig = 0;
   let totalPhil = 0;
   let totalLoans = 0;
+  let totalGbond = 0;
   let totalNet = 0;
 
   // 4. Prepare Table Data
@@ -70,6 +71,7 @@ export const generatePayrollPDF = ({
     const sss = parseFloat(p.sss_deduction || 0);
     const pagibig = parseFloat(p.pagibig_deduction || 0);
     const phil = parseFloat(p.philhealth_deduction || 0);
+    const gbond = parseFloat(p.gbond_deduction || 0);
     const net = parseFloat(p.net_pay || 0);
 
     // Add to Totals
@@ -84,6 +86,7 @@ export const generatePayrollPDF = ({
     totalPagibig += pagibig;
     totalPhil += phil;
     totalLoans += loans;
+    totalGbond += gbond;
     totalNet += net;
 
     // OT & ND Hours Sum
@@ -144,8 +147,9 @@ export const generatePayrollPDF = ({
       pagibig.toLocaleString(undefined, {minimumFractionDigits: 2}),
       phil.toLocaleString(undefined, {minimumFractionDigits: 2}),
       '0.00', // TAX
-      loans.toLocaleString(undefined, {minimumFractionDigits: 2}), 
-      
+      loans.toLocaleString(undefined, {minimumFractionDigits: 2}),
+      gbond.toLocaleString(undefined, {minimumFractionDigits: 2}),
+
       // Net
       net.toLocaleString(undefined, {minimumFractionDigits: 2})
     ];
@@ -173,7 +177,8 @@ export const generatePayrollPDF = ({
     { content: totalPhil.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
     '0.00',
     { content: totalLoans.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
-    
+    { content: totalGbond.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
+
     { content: totalNet.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } }
   ]);
 
@@ -218,6 +223,7 @@ export const generatePayrollPDF = ({
         { content: 'PHIL', rowSpan: 2, styles: { valign: 'middle' } },
         { content: 'TAX', rowSpan: 2, styles: { valign: 'middle' } },
         { content: 'LOANS', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'G-BOND', rowSpan: 2, styles: { valign: 'middle' } },
         { content: 'NET DUE', rowSpan: 2, styles: { valign: 'middle' } },
       ],
       [

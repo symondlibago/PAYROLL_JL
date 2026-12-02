@@ -96,7 +96,7 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-sm rounded-xl border border-line bg-card p-6 text-center shadow-2xl"
+        className="form-solid w-full max-w-sm rounded-xl border border-line bg-card p-6 text-center shadow-2xl"
       >
         <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-negative-soft">
           <AlertTriangle className="h-6 w-6 text-negative" />

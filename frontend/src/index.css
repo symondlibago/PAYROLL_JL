@@ -243,6 +243,72 @@
 }
 
 /* --------------------------------------------------------------------------
+   Modal forms — high-contrast fields
+   --------------------------------------------------------------------------
+   The default slate-200 borders and slate-500 label text wash out badly on the
+   office monitors, and these are the screens where someone is reading a figure
+   off a field rather than glancing at it. Inside a form modal, field text is
+   black and every control keeps a visible border whether or not it has focus,
+   so an empty field still reads as a field instead of as blank space.
+
+   Applied by putting .form-solid on a modal's root element. It is opt-in per
+   modal rather than global, so the lighter treatment stays on the pages and
+   tables behind it, where the hierarchy still earns its keep.
+   -------------------------------------------------------------------------- */
+/* The labels here are plain <label class="text-muted-foreground">, not
+   .eyebrow, and the employer-share fields carry text-muted-foreground on the
+   input element itself — so the muted utilities are overridden by name rather
+   than by element selector, which missed both.
+
+   !important is deliberate: these rules exist purely to beat Tailwind's own
+   colour utilities sitting on the very same elements, and that is a fight
+   specificity alone keeps losing.
+
+   Only form controls and the muted/subtle utilities are listed. Semantic
+   colours (the footer totals, the red section headings) are left alone — they
+   carry meaning that blacking them out would throw away. */
+.form-solid :is(input, select, textarea, label),
+.form-solid .text-muted-foreground,
+.form-solid .text-subtle,
+.form-solid .eyebrow {
+  color: #000 !important;
+}
+
+/* A shade lighter than a real value, so an empty field is still tellable from
+   one holding 0 — but dark enough to actually read. */
+.form-solid :is(input, select, textarea)::placeholder {
+  color: #334155 !important;
+  opacity: 1;
+}
+
+/* Date inputs don't use ::placeholder. Chrome paints the mm/dd/yyyy hint
+   inside a shadow tree, which is why those two fields stayed grey while the
+   rest went black. */
+.form-solid input[type='date']::-webkit-datetime-edit,
+.form-solid input[type='date']::-webkit-datetime-edit-text,
+.form-solid input[type='date']::-webkit-datetime-edit-month-field,
+.form-solid input[type='date']::-webkit-datetime-edit-day-field,
+.form-solid input[type='date']::-webkit-datetime-edit-year-field {
+  color: #334155 !important;
+}
+
+/* Employer-share and other read-only fields hold computed figures that still
+   have to be read, so they keep full contrast rather than the browser's
+   washed-out disabled default. */
+.form-solid :is(input, select, textarea):is(:disabled, [readonly]) {
+  color: #000;
+  opacity: 1;
+}
+
+/* Every bordered control and divider, focused or not. Catches the custom
+   dropdown triggers too — they are buttons carrying the same border-line
+   class as the real inputs. */
+.form-solid :is(input, select, textarea),
+.form-solid .border-line {
+  border-color: #94a3b8;
+}
+
+/* --------------------------------------------------------------------------
    Login screen
    --------------------------------------------------------------------------
    The original animated sign-in card, restored. Same structure and motion as
