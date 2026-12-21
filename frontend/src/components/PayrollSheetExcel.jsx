@@ -18,9 +18,16 @@ export const generatePayrollExcel = ({
   let tBasic = 0, tOtAmt = 0, tNdAmt = 0;
   let tEcola = 0, tAdj1 = 0, tAdj2 = 0;
   let tGross = 0, tSss = 0, tPagibig = 0, tPhil = 0, tLoans = 0, tGbond = 0, tNet = 0;
+  let tHoliday = 0, tLate = 0;
 
   // 3. Prepare Data Rows
-  const dataRows = payrolls.map(p => {
+  //
+  // Sorted by surname to match the PDF and the sheet this replaces.
+  const ordered = [...payrolls].sort((a, b) =>
+    (a.employee_name || '').localeCompare(b.employee_name || '')
+  );
+
+  const dataRows = ordered.map(p => {
     // Calcs
     const loans = (
       parseFloat(p.sss_loan_deduction || 0) + 
@@ -36,14 +43,24 @@ export const generatePayrollExcel = ({
     const adj1 = parseFloat(p.adjustment_1 || 0);
     const adj2 = parseFloat(p.adjustment_2 || 0);
     const gross = parseFloat(p.gross_pay || 0);
+    const holidayPay = parseFloat(p.holiday_pay || 0);
+    const late = parseFloat(p.late_deduction || 0);
     const sss = parseFloat(p.sss_deduction || 0);
     const pagibig = parseFloat(p.pagibig_deduction || 0);
     const phil = parseFloat(p.philhealth_deduction || 0);
     const gbond = parseFloat(p.gbond_deduction || 0);
     const net = parseFloat(p.net_pay || 0);
 
+    // Undertime comes off before Gross — see the note in PayrollSheetPDF.jsx.
+    // The U.Time column here used to be hardcoded empty, so the workbook
+    // showed neither the undertime nor its effect on Basic.
+    const basicNet = basicAmt - late;
+    const grossNet = gross - late;
+
     // Accumulate Totals
-    tBasic += basicAmt;
+    tBasic += basicNet;
+    tHoliday += holidayPay;
+    tLate += late;
     tOtAmt += otAmt;
     tNdAmt += ndAmt;
     tEcola += ecola;
@@ -78,16 +95,18 @@ export const generatePayrollExcel = ({
     const dailyRate = parseFloat(p.daily_rate || 0);
     const hourlyRate = parseFloat(p.hourly_rate || 0);
     
-    const displayRate = daysWorked > 0 ? dailyRate : (hourlyRate > 0 ? hourlyRate : dailyRate);
+    // Always the daily rate, so the column holds one unit — see the note in
+    // PayrollSheetPDF.jsx.
+    const displayRate = dailyRate > 0 ? dailyRate : hourlyRate * 8;
     const displayAttendance = daysWorked > 0 ? daysWorked : hoursWorked;
 
     return [
       p.employee_name,
       displayRate,          // Rate
       displayAttendance,    // Days/Hours
-      parseFloat(p.holiday_pay || 0), // L. Hol
-      '',                   // U.Time
-      basicAmt,             // Basic Amount
+      holidayPay,           // L. Hol
+      late,                 // U.Time
+      basicNet,             // Basic Amount (net of undertime)
       otHours,              // OT Hours
       otAmt,                // OT Amount
       ndHours,              // ND Hours
@@ -95,7 +114,7 @@ export const generatePayrollExcel = ({
       ecola,                // ECOLA
       adj1,                 // Adj 1
       adj2,                 // Adj 2
-      gross,                // Gross Pay
+      grossNet,             // Gross Pay (net of undertime)
       sss,                  // SSS
       pagibig,              // Pagibig
       phil,                 // Philhealth
@@ -142,7 +161,7 @@ export const generatePayrollExcel = ({
     // Grand Total Row
     [
       "GRAND TOTAL",
-      "", "", "", "", tBasic,
+      "", "", tHoliday, tLate, tBasic,
       "", tOtAmt,
       "", tNdAmt,
       tEcola, tAdj1, tAdj2,

@@ -46,9 +46,20 @@ export const generatePayrollPDF = ({
   let totalLoans = 0;
   let totalGbond = 0;
   let totalNet = 0;
+  let totalHoliday = 0;
+  let totalLate = 0;
 
   // 4. Prepare Table Data
-  const tableBody = payrolls.map(p => {
+  //
+  // Sorted by surname, the way the sheet this replaces has always been
+  // ordered. Without it the rows come out in whatever order the API returned
+  // them, which makes checking this sheet against the old one line by line
+  // far harder than it needs to be.
+  const ordered = [...payrolls].sort((a, b) =>
+    (a.employee_name || '').localeCompare(b.employee_name || '')
+  );
+
+  const tableBody = ordered.map(p => {
     // Calculate Loans
     const loans = (
       parseFloat(p.sss_loan_deduction || 0) + 
@@ -68,20 +79,36 @@ export const generatePayrollPDF = ({
     const adj2 = parseFloat(p.adjustment_2 || 0); 
     
     const gross = parseFloat(p.gross_pay || 0);
+    const holidayPay = parseFloat(p.holiday_pay || 0);
     const sss = parseFloat(p.sss_deduction || 0);
     const pagibig = parseFloat(p.pagibig_deduction || 0);
     const phil = parseFloat(p.philhealth_deduction || 0);
     const gbond = parseFloat(p.gbond_deduction || 0);
     const net = parseFloat(p.net_pay || 0);
 
+    // Undertime reduces the basic pay that was earned; it is not money
+    // withheld from it. So it comes off before Gross, the way the sheet this
+    // replaces has always presented it. Reporting it only as a deduction left
+    // Gross overstated by the undertime — on this period by PHP 1,210 across
+    // ten people — and Gross is the figure SSS, PhilHealth and Pag-IBIG are
+    // computed from. The U.Time column still shows what was taken off.
+    //
+    // This corrects the REPORT only. The gross_pay stored on the record still
+    // carries the old definition, so the dashboard tiles read higher than
+    // this sheet until the calculator is changed to match.
+    const basicNet = basicAmt - late;
+    const grossNet = gross - late;
+
     // Add to Totals
-    totalBasic += basicAmt;
+    totalBasic += basicNet;
     totalOtAmt += otAmt;
     totalNdAmt += ndAmt;
     totalEcola += ecola;
     totalAdj1 += adj1;
     totalAdj2 += adj2;
-    totalGross += gross;
+    totalGross += grossNet;
+    totalHoliday += holidayPay;
+    totalLate += late;
     totalSss += sss;
     totalPagibig += pagibig;
     totalPhil += phil;
@@ -112,19 +139,23 @@ export const generatePayrollPDF = ({
     // Rate Display Logic
     const dailyRate = parseFloat(p.daily_rate || 0);
     const hourlyRate = parseFloat(p.hourly_rate || 0);
-    const rateDisplay = daysWorked > 0 ? dailyRate : (hourlyRate > 0 ? hourlyRate : dailyRate);
+    // Always the daily rate. This used to fall back to the HOURLY rate when
+    // days worked was zero, which printed 72.48 in the same column as 895.18
+    // with nothing to say they were different units — the two read as a
+    // tenfold pay difference between people on the same wage.
+    const rateDisplay = dailyRate > 0 ? dailyRate : hourlyRate * 8;
 
     return [
       p.employee_name,
       // Basic Salary
       rateDisplay.toLocaleString(undefined, {minimumFractionDigits: 2}), 
       attendanceDisplay.toFixed(2), 
-      parseFloat(p.holiday_pay || 0).toLocaleString(undefined, {minimumFractionDigits: 2}), 
-      
+      holidayPay.toLocaleString(undefined, {minimumFractionDigits: 2}),
+
       // Undertime / Late Deduction (Fixed: No parentheses)
-      late > 0 ? late.toLocaleString(undefined, {minimumFractionDigits: 2}) : '', 
-      
-      basicAmt.toLocaleString(undefined, {minimumFractionDigits: 2}), 
+      late > 0 ? late.toLocaleString(undefined, {minimumFractionDigits: 2}) : '',
+
+      basicNet.toLocaleString(undefined, {minimumFractionDigits: 2}),
       
       // Overtime
       totalOtHours.toFixed(2), 
@@ -140,7 +171,7 @@ export const generatePayrollPDF = ({
       adj2.toLocaleString(undefined, {minimumFractionDigits: 2}), 
       
       // Gross
-      gross.toLocaleString(undefined, {minimumFractionDigits: 2}),
+      grossNet.toLocaleString(undefined, {minimumFractionDigits: 2}),
       
       // Deductions
       sss.toLocaleString(undefined, {minimumFractionDigits: 2}),
@@ -157,7 +188,13 @@ export const generatePayrollPDF = ({
 
   // Add Grand Total Row
   tableBody.push([
-    { content: 'GRAND TOTAL', colSpan: 5, styles: { fontStyle: 'bold', halign: 'right' } },
+    // Spans Name/Rate/Days only, so Legal Holiday and Undertime can carry
+    // their own totals. They used to be swallowed by the label, which left
+    // the holiday pay inside the Gross total with no column total to trace
+    // it back to.
+    { content: 'GRAND TOTAL', colSpan: 3, styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: totalHoliday.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
+    { content: totalLate.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
     { content: totalBasic.toLocaleString(undefined, {minimumFractionDigits: 2}), styles: { fontStyle: 'bold' } },
     
     '', // OT Hours
@@ -227,7 +264,7 @@ export const generatePayrollPDF = ({
         { content: 'NET DUE', rowSpan: 2, styles: { valign: 'middle' } },
       ],
       [
-        'Rate', 'Days', 'L. Hol', 'U.Time', 'Amount',
+        'Rate', 'Days', 'Premium Pay', 'U.Time', 'Amount',
         'Hours', 'Amount',
         'Hours', 'Amount'
       ]

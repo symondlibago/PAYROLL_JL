@@ -1,0 +1,15 @@
+# pnpm settings. From pnpm 11 on these live here, not in the "pnpm" field of
+# package.json, which newer pnpm ignores outright.
+#
+# pnpm refuses to finish an install while any dependency's build script is
+# skipped, so each one that needs to run is named here. esbuild and
+# @tailwindcss/oxide link the native binary they are, and Vite will not start
+# without esbuild's. core-js only prints a funding notice, but a skipped build
+# still fails the install, so it is listed too.
+#
+# Written by `pnpm approve-builds --all`. Add to it the same way rather than
+# by hand — the key name has changed between pnpm versions.
+allowBuilds:
+  '@tailwindcss/oxide': true
+  core-js: true
+  esbuild: true
